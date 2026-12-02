@@ -14,6 +14,7 @@ function valid(s){
  return map(x)&&typeof x.title==='string'&&typeof x.token==='string'&&typeof x.finished==='boolean'&&Array.isArray(x.ids)&&x.ids.length>0&&x.ids.length<=1039&&x.ids.every(id)&&Number.isInteger(x.index)&&id(x.index+1)&&x.index<x.ids.length&&map(x.entries)&&Object.entries(x.entries).every(([k,e])=>id(+k)&&map(e)&&(!('text' in e)||typeof e.text==='string')&&(!('pick' in e)||e.pick===null||Number.isInteger(e.pick)));
 }
 export default {async fetch(req,env){
+ if(new URL(req.url).pathname==='/grade')return gradeWritten(req,env);
  if(new URL(req.url).pathname!=='/progress')return reply(404,{error:'not_found'});
  if(req.method!=='POST')return reply(405,{error:'use_post'});
  const site=req.headers.get('Origin');if(site&&site!==origin)return reply(403,{error:'origin'});
