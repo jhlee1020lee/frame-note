@@ -1,0 +1,284 @@
+(() => {
+  'use strict';
+
+  const key = 'frame-study.quiz.v1';
+  let memory = { session: null, records: {} };
+  let usingMemory = false;
+  let storageNoticeShown = false;
+  let lookupSource, lookup;
+
+  function questions() { return Array.isArray(window.FRAME_BANK?.questions) ? window.FRAME_BANK.questions : []; }
+  function bank() {
+    const source = questions();
+    if (lookupSource !== source) {
+      lookupSource = source;
+      lookup = new Map(source.map(question => [String(question.id), question]));
+    }
+    return lookup;
+  }
+  function read() {
+    if (usingMemory) return memory;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return (memory = { session: null, records: {} });
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved.records === 'object' && saved.records !== null && !Array.isArray(saved.records)) memory = saved;
+    } catch (_) { usingMemory = true; }
+    return memory;
+  }
+  function save(state) {
+    memory = state;
+    if (!usingMemory) {
+      try { window.localStorage.setItem(key, JSON.stringify(state)); }
+      catch (_) { usingMemory = true; }
+    }
+    if (usingMemory && !storageNoticeShown) {
+      storageNoticeShown = true;
+      window.FrameUI?.notify?.('기기에 저장할 수 없어 이 창에서만 기록을 보관합니다.');
+    }
+  }
+  function active(state = read()) {
+    const s = state.session;
+    return s && !s.finished && Array.isArray(s.ids) && s.ids.length && bank().has(String(s.ids[s.index])) ? s : null;
+  }
+  function getActive() {
+    const s = active();
+    return s ? {title:s.title, position:s.index + 1, total:s.ids.length} : null;
+  }
+  function getRecords() {
+    const entries = Object.entries(read().records).filter(([id, rec]) => bank().has(id) && rec && typeof rec.correct === 'boolean');
+    return Object.fromEntries(entries.map(([id, rec]) => [id, {...rec}]));
+  }
+  function getStats() {
+    const records = Object.values(getRecords());
+    const done = records.length;
+    const correct = records.filter(rec => rec.correct).length;
+    return {done, correct, wrong:done - correct, accuracy:done ? Math.round(100 * correct / done) : 0};
+  }
+  const sym = {
+    back:'<path d="m10 5-7 7 7 7M3 12h18"/>', next:'<path d="m14 5 7 7-7 7M21 12H3"/>',
+    check:'<path d="m4.5 12 5 5L19.5 7"/>', close:'<path d="m6 6 12 12M18 6 6 18"/>',
+    link:'<path d="M13 4h7v7m0-7L10 14"/><path d="M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/>',
+    book:'<path d="M12 6C8.5 3.5 5 4.5 2 5.5v13c3-1 6.5-2 10 .5 3.5-2.5 7-1.5 10-.5v-13c-3-1-6.5-2-10 .5Zm0 0v13"/>',
+    chart:'<path d="M4 3v17h17M8 16v-4m5 4V7m5 9v-6"/>', retry:'<path d="M3 5v6h6M4 10a8 8 0 1 1 1 8"/>',
+    list:'<path d="M8 6h12M8 12h12M8 18h12M3.5 6h.1M3.5 12h.1m-.1 6h.1"/>',
+    chevron:'<path d="m9 5 7 7-7 7"/>', flag:'<path d="M5 21V4c5-4 8 3 14-1v11c-6 4-9-3-14 1"/>'
+  };
+  function icon(name, size = 18) { return '<svg aria-hidden="true" focusable="false" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + (sym[name] || '') + '</svg>'; }
+  const esc = val => String(val ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+  const count = n => n.toLocaleString('ko-KR');
+  const format = q => q.kind === 'choice' ? '객관식' : '서답형';
+  const context = q => [q.week ? q.week + '주차' : '', q.work || '', q.episode ? q.episode + '회' : ''].filter(Boolean).map(esc).join('<i aria-hidden="true"></i>');
+  const hasGrade = entry => typeof entry?.grade === 'boolean';
+  const home = () => window.FrameUI.home();
+  const button = (text, action, variant = 'secondary', extra = '') => '<button type="button" class="fq-btn fq-' + variant + '" data-fq="' + action + '" ' + extra + '>' + text + '</button>';
+  function mount(title, tab) {
+    const target = window.FrameUI.mount(title, tab);
+    if (!target) throw Error('학습 화면을 열 수 없습니다.');
+    target.replaceChildren();
+    const view = document.createElement('div');
+    view.className = 'fq-page';
+    target.append(view);
+    return view;
+  }
+  function bind(view, actions) {
+    view.addEventListener('click', event => {
+      const trigger = event.target.closest('button[data-fq]');
+      if (trigger && view.contains(trigger) && !trigger.disabled) actions[trigger.dataset.fq]?.(trigger);
+    });
+  }
+  function moveFocus(view, selector) {
+    const target = view.querySelector(selector);
+    if (target) target.focus({preventScroll:true});
+  }
+  function source(url, label) {
+    if (!url) return '';
+    try {
+      const parsed = new URL(url);
+      if (!['http:', 'https:'].includes(parsed.protocol)) return '';
+      return '<a class="fq-source" href="' + esc(parsed.href) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + icon('link', 14) + '</a>';
+    } catch (_) { return ''; }
+  }
+  function sources(q) {
+    return '<div class="fq-sources">' + source(q.url,'근거 자료') + (q.moreUrl && q.moreUrl !== q.url ? source(q.moreUrl,'추가 자료') : '') + '</div>';
+  }
+  function start(ids, title = '문제 풀기') {
+    const valid = Array.from(new Set(Array.from(ids || [], id => bank().get(String(id))?.id).filter(id => id != null)));
+    if (!valid.length) { window.FrameUI.notify?.('풀 수 있는 문제가 없습니다.'); return false; }
+    const state = read();
+    state.session = {token:Date.now().toString(36) + Math.random().toString(36).slice(2, 9), title:String(title || '문제 풀기'), ids:valid, index:0, entries:{}, finished:false};
+    save(state);
+    renderQuestion();
+    return true;
+  }
+  function resume() { if (active()) renderQuestion(); else home(); }
+  function answerBody(q, entry) {
+    if (q.kind === 'choice') {
+      return '<fieldset class="fq-options"' + (entry.revealed ? ' disabled' : '') + '><legend class="fq-visually-hidden">보기 선택</legend>' + q.options.map((text, i) => {
+        const selected = entry.pick === i;
+        const showCorrect = entry.revealed && q.correct === i;
+        const showWrong = entry.revealed && selected && !showCorrect;
+        const mark = showCorrect ? '<span class="fq-opt-mark">' + icon('check', 16) + '정답</span>' : showWrong ? '<span class="fq-opt-mark">' + icon('close', 15) + '내 선택</span>' : '';
+        const clean = String(text).replace(/^[①②③④⑤⑥⑦⑧⑨⑩]\s*/, '');
+        const cls = (selected ? ' fq-selected' : '') + (showCorrect ? ' fq-opt-correct' : '') + (showWrong ? ' fq-opt-wrong' : '');
+        return '<label class="fq-option' + cls + '"><input type="radio" name="fq-option" value="' + i + '"' + (selected ? ' checked' : '') + '><span class="fq-option-no" aria-hidden="true">' + (i + 1) + '</span><span class="fq-option-text">' + esc(clean) + '</span>' + mark + '</label>';
+      }).join('') + '</fieldset>';
+    }
+    if (entry.revealed) return '<div class="fq-own"><span>내 답</span><p>' + (entry.text?.trim() ? esc(entry.text) : '작성한 답이 없습니다.') + '</p></div>';
+    return '<label class="fq-input-label" for="fq-written">내 답</label><textarea class="fq-written" id="fq-written" rows="4" placeholder="기억나는 장면이나 답을 적어 보세요.">' + esc(entry.text || '') + '</textarea>';
+  }
+  function explanation(q, entry) {
+    if (!entry.revealed) return '';
+    const written = q.kind !== 'choice';
+    const title = written ? '모범답' : '정답과 해설';
+    let outcome = '';
+    if (hasGrade(entry)) outcome = '<span class="fq-verdict ' + (entry.grade ? 'fq-yes' : 'fq-no') + '">' + icon(entry.grade ? 'check' : 'retry',16) + (entry.grade ? '맞았어요' : '다시 풀 문제') + '</span>';
+    const selfGrade = written && !hasGrade(entry) ? '<div class="fq-grade"><p>내 답과 모범답의 뜻을 비교해 채점하세요.</p><div>' + button(icon('retry',16) + ' 다시 풀기','wrong') + button(icon('check',16) + ' 맞았어요','correct','primary') + '</div></div>' : '';
+    return '<section class="fq-explain" tabindex="-1" aria-labelledby="fq-model"><div class="fq-explain-head"><h3 id="fq-model">' + title + '</h3>' + outcome + '</div><p class="fq-model">' + esc(q.answer) + '</p>' + (q.note ? '<p class="fq-note">' + esc(q.note) + '</p>' : '') + sources(q) + selfGrade + '</section>';
+  }
+  function record(state, session, q, entry, correct) {
+    if (hasGrade(entry)) return;
+    entry.grade = correct;
+    const before = state.records[q.id];
+    state.records[q.id] = {correct, attempts:(Number(before?.attempts) || 0) + 1, at:Date.now()};
+    session.entries[q.id] = entry;
+  }
+  function renderQuestion(focus = '') {
+    const s = active();
+    if (!s) { home(); return; }
+    const q = bank().get(String(s.ids[s.index]));
+    const entry = s.entries[q.id] || {};
+    const graded = hasGrade(entry);
+    const view = mount(s.title, 'practice');
+    const current = s.index + 1;
+    const percent = Math.round(100 * current / s.ids.length);
+    const primary = entry.revealed ? (graded ? button((current === s.ids.length ? '결과 보기' : '다음 문제') + icon('next', 17), 'next','primary') : '') : button((q.kind === 'choice' ? '정답 확인' : '모범답 확인') + icon('next', 17), 'reveal','primary', (q.kind === 'choice' && !Number.isInteger(entry.pick)) ? 'disabled' : '');
+    view.innerHTML = '<div class="fq-session-bar"><button type="button" class="fq-leave" data-fq="home">' + icon('back',16) + ' 학습 홈</button><span>문제 풀이</span></div>' +
+      '<div class="fq-progress-head"><h1>' + esc(s.title) + '</h1><span><b>' + current + '</b> / ' + s.ids.length + '</span></div>' +
+      '<div class="fq-progress" role="progressbar" aria-label="문제 위치" aria-valuemin="0" aria-valuemax="' + s.ids.length + '" aria-valuenow="' + current + '"><span style="width:' + percent + '%"></span></div>' +
+      '<article class="fq-card fq-question"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span><span class="fq-id">' + q.id + '번</span></div>' +
+      '<h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' + answerBody(q, entry) + explanation(q, entry) +
+      '<div class="fq-controls">' + button(icon('back', 16) + ' 이전 문제','prev','plain', s.index === 0 ? 'disabled' : '') + '<div class="fq-controls-right">' + (!entry.revealed ? button('아직 모르겠어요', 'unknown', 'plain') : '') + primary + '</div></div></article>';
+    function edit(task, after) {
+      const state = read(), now = active(state);
+      if (!now || now.token !== s.token || now.index !== s.index) { resume(); return; }
+      const latest = now.entries[q.id] || {};
+      task(state, now, latest);
+      save(state);
+      if (after) after();
+    }
+    const textInput = view.querySelector('#fq-written');
+    if (textInput) textInput.addEventListener('input', () => edit((state, now, latest) => {
+      if (!latest.revealed) { latest.text = textInput.value; now.entries[q.id] = latest; }
+    }));
+    const options = view.querySelector('.fq-options');
+    if (options) options.addEventListener('change', event => {
+      if (!event.target.matches('input[type="radio"]')) return;
+      const choice = Number(event.target.value);
+      edit((state, now, latest) => {
+        if (!latest.revealed) { latest.pick = choice; now.entries[q.id] = latest; }
+      }, () => {
+        options.querySelectorAll('.fq-option').forEach(label => label.classList.toggle('fq-selected', label.querySelector('input').checked));
+        const confirm = view.querySelector('[data-fq="reveal"]');
+        if (confirm) confirm.disabled = false;
+      });
+    });
+    const self = correct => edit((state, now, latest) => {
+      if (q.kind !== 'choice' && latest.revealed) record(state, now, q, latest, correct);
+    }, () => renderQuestion('graded'));
+    bind(view, {
+      home, correct:() => self(true), wrong:() => self(false),
+      unknown:() => edit((state, now, latest) => {
+        if (latest.revealed) return;
+        if (textInput) latest.text = textInput.value;
+        if (q.kind === 'choice') delete latest.pick;
+        latest.revealed = true;
+        record(state, now, q, latest, false);
+      }, () => renderQuestion('explain')),
+      reveal:() => edit((state, now, latest) => {
+        if (latest.revealed || (q.kind === 'choice' && !Number.isInteger(latest.pick))) return;
+        if (textInput) latest.text = textInput.value;
+        latest.revealed = true;
+        if (q.kind === 'choice') record(state, now, q, latest, latest.pick === q.correct);
+        now.entries[q.id] = latest;
+      }, () => renderQuestion('explain')),
+      prev:() => edit((state, now) => { if (now.index) now.index--; }, () => renderQuestion('question')),
+      next:() => edit((state, now, latest) => {
+        if (!hasGrade(latest)) return;
+        if (now.index < now.ids.length - 1) now.index++;
+        else now.finished = true;
+      }, () => { if (read().session?.finished) renderResults(); else renderQuestion('question'); })
+    });
+    if (focus === 'explain' || focus === 'graded') {
+      const panel = view.querySelector('.fq-explain');
+      moveFocus(view, focus === 'graded' ? '[data-fq="next"]' : '.fq-explain');
+      panel?.scrollIntoView({block:'nearest'});
+    } else if (focus === 'question') moveFocus(view, '.fq-stem');
+  }
+  function heading(title, detail) {
+    return '<header class="fq-heading"><h1>' + esc(title) + '</h1>' + (detail ? '<p>' + esc(detail) + '</p>' : '') + '</header>';
+  }
+  function empty(iconName, title, detail) {
+    return '<section class="fq-card fq-empty"><span class="fq-empty-icon">' + icon(iconName, 30) + '</span><h2>' + esc(title) + '</h2><p>' + esc(detail) + '</p>' + button('학습 홈으로 ' + icon('next',16), 'home','primary') + '</section>';
+  }
+  function hasResults() {
+    const s = read().session;
+    return Boolean(s?.finished && Array.isArray(s.ids) && s.ids.length);
+  }
+  function renderResults() {
+    const s = read().session;
+    if (!s?.finished) { resume(); return; }
+    const view = mount('풀이 결과', 'results');
+    const wrong = s.ids.filter(id => s.entries[id]?.grade === false);
+    const right = s.ids.filter(id => s.entries[id]?.grade === true).length;
+    const total = s.ids.length;
+    view.innerHTML = '<div class="fq-session-bar"><button type="button" data-fq="home" class="fq-leave">' + icon('back',16) + ' 학습 홈</button></div>' +
+      '<section class="fq-card fq-result"><span class="fq-result-icon">' + icon('flag',30) + '</span><p class="fq-result-kind">' + esc(s.title) + '</p><h1>풀이를 마쳤어요</h1><p class="fq-result-sub">' + count(total) + '문제 중 ' + count(right) + '문제를 맞혔어요.</p><div class="fq-result-score"><b>' + Math.round(100 * right / total) + '<small>%</small></b><span>이번 풀이 정답률</span></div><div class="fq-result-counts"><span>' + icon('check',18) + ' 맞은 문제 <strong>' + right + '</strong></span><span>' + icon('retry',17) + ' 틀린 문제 <strong>' + wrong.length + '</strong></span></div><div class="fq-result-actions">' + (wrong.length ? button(icon('retry',16) + ' 틀린 문제 다시 풀기','retry','primary') : button('학습 홈으로 ' + icon('next',16),'home','primary')) + button(icon('chart',16) + ' 학습 기록','stats') + '</div></section>';
+    bind(view, {home, stats:renderStats, retry:() => start(wrong, '이번 풀이 오답 복습')});
+  }
+  function retryFromReview(ids) {
+    const launch = window.FrameUI.launch || start;
+    return launch(ids, '오답노트 복습');
+  }
+  function wrongEntries() { return Object.entries(getRecords()).filter(([,rec]) => !rec.correct).sort((a,b) => b[1].at - a[1].at); }
+  function renderReview(limit = 20) {
+    const view = mount('오답노트', 'review');
+    const wrong = wrongEntries();
+    const visible = Math.min(Number.isInteger(limit) ? Math.max(20,limit) : 20, wrong.length);
+    view.innerHTML = heading('오답노트', '최근 풀이에서 틀린 문제를 다시 풀어 보세요. 정답을 맞히면 목록에서 빠집니다.');
+    if (!wrong.length) {
+      view.insertAdjacentHTML('beforeend', empty('book','다시 풀 문제가 없어요','틀렸거나 ‘아직 모르겠어요’를 누른 문제가 여기에 모입니다.'));
+      bind(view, {home}); return;
+    }
+    const rows = wrong.slice(0,visible).map(([id]) => {
+      const q = bank().get(id);
+      return '<article class="fq-review-row"><div class="fq-review-line"><div class="fq-review-copy"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span></div><h3><span>' + q.id + '번</span> ' + esc(q.stem) + '</h3></div>' + button(icon('retry',16) + '<span>다시 풀기</span>','one','small','data-id="' + esc(id) + '"') + '</div><details class="fq-detail"><summary>정답과 해설 ' + icon('chevron',13) + '</summary><div><p class="fq-model">' + esc(q.answer) + '</p>' + (q.note ? '<p class="fq-note">' + esc(q.note) + '</p>' : '') + sources(q) + '</div></details></article>';
+    });
+    view.insertAdjacentHTML('beforeend', '<div class="fq-sectionbar"><h2>다시 풀 문제 <b>' + count(wrong.length) + '</b></h2>' + button(icon('retry',16) + ' 전체 다시 풀기','retry','primary') + '</div><div class="fq-card fq-review-list">' + rows.join('') + '</div>' + (visible < wrong.length ? '<div class="fq-more">' + button('문제 더 보기 (' + visible + ' / ' + count(wrong.length) + ')','more') + '</div>' : ''));
+    bind(view, {retry:() => retryFromReview(wrong.map(([id]) => id)), one:button => retryFromReview([button.dataset.id]), more:() => renderReview(visible + 20)});
+  }
+  function renderStats() {
+    const stats = getStats(), records = getRecords();
+    const view = mount('학습 기록', 'stats');
+    const metrics = [['푼 문제',count(stats.done),'문제'],['맞은 문제',count(stats.correct),'문제'],['틀린 문제',count(stats.wrong),'문제'],['정답률',stats.accuracy,'%']];
+    view.innerHTML = heading('학습 기록','같은 문제를 여러 번 풀면 가장 최근에 채점한 결과를 반영합니다.') + '<div class="fq-metrics">' + metrics.map(([label,value,unit]) => '<section class="fq-card fq-metric"><h2>' + label + '</h2><div><strong>' + value + '</strong><span>' + unit + '</span></div></section>').join('') + '</div>';
+    if (!stats.done) {
+      view.insertAdjacentHTML('beforeend', empty('chart','첫 문제를 풀어 보세요','문제를 채점하면 작품별 학습 현황이 여기에 표시됩니다.'));
+      bind(view,{home}); return;
+    }
+    const byWork = new Map();
+    for (const q of questions()) {
+      if (!byWork.has(q.work)) byWork.set(q.work,{week:q.week, total:0, done:0, right:0});
+      const row = byWork.get(q.work); row.total++;
+      const rec = records[q.id];
+      if (rec) { row.done++; if (rec.correct) row.right++; }
+    }
+    const rows = Array.from(byWork).filter(([,row]) => row.done).map(([work,row]) => {
+      const percent = Math.round(100 * row.done / row.total);
+      return '<div class="fq-work-stat"><div><h3>' + esc(work) + '</h3><span>' + esc(row.week) + '주차</span></div><div><span>풀이 ' + row.done + ' / ' + row.total + '문제</span><div class="fq-mini-progress" aria-hidden="true"><span style="width:' + percent + '%"></span></div></div><div><strong>' + Math.round(100 * row.right / row.done) + '%</strong><span>정답률</span></div></div>';
+    });
+    view.insertAdjacentHTML('beforeend','<div class="fq-sectionbar"><h2>학습한 작품 <b>' + rows.length + '</b></h2>' + (stats.wrong ? button('오답노트 ' + icon('next',15),'review','small') : '') + '</div><div class="fq-card fq-work-list">' + rows.join('') + '</div>');
+    bind(view,{home,review:() => renderReview()});
+  }
+  window.FrameQuiz = {start, resume, getActive, getRecords, getStats, renderReview, renderStats, renderResults, hasResults, home};
+})();
