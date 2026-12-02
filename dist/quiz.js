@@ -1,7 +1,29 @@
 (() => {
   'use strict';
 
-  const key = 'frame-study.quiz.v1';
+  const legacyKey = 'frame-study.quiz.v1';
+  const savedInTab = new Map();
+  let key = null;
+  function selectProfile(name) {
+    if (key) savedInTab.set(key, memory);
+    key = name ? 'frame-study.profile.v1:' + name : null;
+    memory = savedInTab.get(key) || {session:null, records:{}};
+    usingMemory = false;
+    storageNoticeShown = false;
+  }
+  function hasLegacy() {
+    try { const data=JSON.parse(localStorage.getItem(legacyKey)); return Boolean(data && (data.session || Object.keys(data.records || {}).length)); }
+    catch (_) { return false; }
+  }
+  function importLegacy() {
+    if (!key || !hasLegacy() || read().session || Object.keys(read().records).length) return false;
+    try {
+      const raw=localStorage.getItem(legacyKey);
+      localStorage.setItem(key,raw);
+      localStorage.removeItem(legacyKey);
+      return true;
+    } catch (_) { return false; }
+  }
   let memory = { session: null, records: {} };
   let usingMemory = false;
   let storageNoticeShown = false;
@@ -17,7 +39,7 @@
     return lookup;
   }
   function read() {
-    if (usingMemory) return memory;
+    if (!key || usingMemory) return memory;
     try {
       const raw = window.localStorage.getItem(key);
       if (!raw) return (memory = { session: null, records: {} });
@@ -27,6 +49,7 @@
     return memory;
   }
   function save(state) {
+    if (!key) return;
     memory = state;
     if (!usingMemory) {
       try { window.localStorage.setItem(key, JSON.stringify(state)); }
@@ -261,7 +284,7 @@
     const stats = getStats(), records = getRecords();
     const view = mount('학습 기록', 'stats');
     const metrics = [['푼 문제',count(stats.done),'문제'],['맞은 문제',count(stats.correct),'문제'],['틀린 문제',count(stats.wrong),'문제'],['정답률',stats.accuracy,'%']];
-    view.innerHTML = heading('학습 기록','같은 문제를 여러 번 풀면 가장 최근에 채점한 결과를 반영합니다.') + '<div class="fq-metrics">' + metrics.map(([label,value,unit]) => '<section class="fq-card fq-metric"><h2>' + label + '</h2><div><strong>' + value + '</strong><span>' + unit + '</span></div></section>').join('') + '</div>';
+    view.innerHTML = heading(window.FrameUI.profileName()+'님의 학습 기록','같은 문제를 여러 번 풀면 가장 최근에 채점한 결과를 반영합니다.') + '<div class="fq-metrics">' + metrics.map(([label,value,unit]) => '<section class="fq-card fq-metric"><h2>' + label + '</h2><div><strong>' + value + '</strong><span>' + unit + '</span></div></section>').join('') + '</div>';
     if (!stats.done) {
       view.insertAdjacentHTML('beforeend', empty('chart','첫 문제를 풀어 보세요','문제를 채점하면 작품별 학습 현황이 여기에 표시됩니다.'));
       bind(view,{home}); return;
@@ -280,5 +303,5 @@
     view.insertAdjacentHTML('beforeend','<div class="fq-sectionbar"><h2>학습한 작품 <b>' + rows.length + '</b></h2>' + (stats.wrong ? button('오답노트 ' + icon('next',15),'review','small') : '') + '</div><div class="fq-card fq-work-list">' + rows.join('') + '</div>');
     bind(view,{home,review:() => renderReview()});
   }
-  window.FrameQuiz = {start, resume, getActive, getRecords, getStats, renderReview, renderStats, renderResults, hasResults, home};
+  window.FrameQuiz = {selectProfile, hasLegacy, importLegacy, start, resume, getActive, getRecords, getStats, renderReview, renderStats, renderResults, hasResults, home};
 })();

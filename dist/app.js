@@ -84,8 +84,43 @@ function setup(selected=''){
  dlg.showModal();
 }
 dlg.addEventListener('close',()=>{if(lastFocus?.isConnected)lastFocus.focus()});dlg.addEventListener('click',e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}});
-window.FrameUI={mount,home,icon,esc,notify,launch};
+const sessionKey='frame-note.active-name.v1';
+function normalizeName(text){return String(text||'').normalize('NFC').trim().replace(/\s+/g,' ').slice(0,32)}
+let profile='';
+try { profile=normalizeName(sessionStorage.getItem(sessionKey)); } catch (_) {}
+window.FrameQuiz.selectProfile(profile);
+function refreshIdentity(){
+ document.body.classList.toggle('signed-out',!profile);
+ document.querySelector('#who').textContent=profile;
+ document.querySelector('#who').setAttribute('aria-label',profile+'님의 학습 기록');
+}
+function login(){
+ document.title='이름으로 로그인 | 프레임노트';
+ view.className='page login-page';
+ view.innerHTML='<section class="login-card"><div class="login-art"><img src="hero.webp" alt=""></div><div class="login-panel"><h1>이름으로 로그인</h1><p>이름을 입력하면 내 풀이 기록과 오답노트를 이어서 볼 수 있어요.</p><form id="login-form"><label for="profile-name">이름 또는 별명</label><input id="profile-name" required maxlength="32" autocomplete="off" placeholder="사용할 이름 입력"><div id="legacy-option"></div><button class="btn primary" type="submit">학습 시작하기</button></form><small>기록은 이 브라우저에 저장됩니다. 같은 이름을 입력하면 같은 기록이 열려요.</small></div></section>';
+ if(window.FrameQuiz.hasLegacy())document.querySelector('#legacy-option').innerHTML='<label class="legacy-choice"><input type="checkbox" id="take-legacy"> 이전에 이름 없이 푼 기록 가져오기</label>';
+ const field=document.querySelector('#profile-name');
+ field.oninput=()=>field.setCustomValidity('');
+ document.querySelector('#login-form').onsubmit=e=>{
+  e.preventDefault();
+  const name=normalizeName(field.value);
+  if(!name){field.setCustomValidity('이름을 입력해 주세요.');field.reportValidity();return}
+  const migrate=document.querySelector('#take-legacy')?.checked;
+  profile=name;window.FrameQuiz.selectProfile(name);
+  try {sessionStorage.setItem(sessionKey,name)} catch (_) {}
+  if(migrate && !window.FrameQuiz.importLegacy())notify('이전 기록을 가져오지 못했습니다. 기존 기록은 보관됩니다.');
+  refreshIdentity();route();
+ };
+}
+document.querySelector('#logout').onclick=()=>{
+ profile='';window.FrameQuiz.selectProfile('');try {sessionStorage.removeItem(sessionKey)} catch (_) {}
+ workType='all';week=find='';if(dlg.open)dlg.close();
+ history.replaceState(null,'','#home');refreshIdentity();login();document.querySelector('#profile-name').focus();
+};
+refreshIdentity();
+window.FrameUI={mount,home,icon,esc,notify,launch,profileName:()=>profile};
 function route(){
+ if(!profile){login();return}
  switch(location.hash){
   case '#review': return window.FrameQuiz.renderReview();
   case '#stats': return window.FrameQuiz.renderStats();
