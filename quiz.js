@@ -150,16 +150,16 @@
       }).join('') + '</fieldset>';
     }
     if (entry.revealed) return '<div class="fq-own"><span>내 답</span><p>' + (entry.text?.trim() ? esc(entry.text) : '작성한 답이 없습니다.') + '</p></div>';
-    return '<label class="fq-input-label" for="fq-written">내 답</label><textarea class="fq-written" id="fq-written" rows="4" placeholder="기억나는 장면이나 답을 적어 보세요.">' + esc(entry.text || '') + '</textarea>';
+    return '<label class="fq-input-label" for="fq-written">내 답</label><textarea class="fq-written" id="fq-written" rows="4" maxlength="1200" aria-describedby="fq-grading-note" placeholder="기억나는 장면이나 답을 적어 보세요.">' + esc(entry.text || '') + '</textarea><p class="fq-note" id="fq-grading-note">의미 채점이 필요하면 문항과 작성한 답을 OpenAI로 보냅니다.</p>';
   }
   function explanation(q, entry) {
     if (!entry.revealed) return '';
     const written = q.kind !== 'choice';
     const title = written ? '모범답' : '정답과 해설';
     let outcome = '';
-    if (hasGrade(entry)) outcome = '<span class="fq-verdict ' + (entry.grade ? 'fq-yes' : 'fq-no') + '">' + icon(entry.grade ? 'check' : 'retry',16) + (entry.grade ? '맞았어요' : '다시 풀 문제') + '</span>';
-    const selfGrade = written && !hasGrade(entry) ? '<div class="fq-grade"><p>내 답과 모범답의 뜻을 비교해 채점하세요.</p><div>' + button(icon('retry',16) + ' 다시 풀기','wrong') + button(icon('check',16) + ' 맞았어요','correct','primary') + '</div></div>' : '';
-    return '<section class="fq-explain" tabindex="-1" aria-labelledby="fq-model"><div class="fq-explain-head"><h3 id="fq-model">' + title + '</h3>' + outcome + '</div><p class="fq-model">' + esc(q.answer) + '</p>' + (q.note ? '<p class="fq-note">' + esc(q.note) + '</p>' : '') + sources(q) + selfGrade + '</section>';
+    if (hasGrade(entry)) outcome = '<span class="fq-verdict ' + (entry.grade ? 'fq-yes' : 'fq-no') + '">' + icon(entry.grade ? 'check' : 'retry',16) + (entry.grade ? '정답' : '오답') + '</span>';
+    const feedback = entry.feedback ? '<p class="fq-model"><strong>채점 이유</strong>　'+esc(entry.feedback)+'</p>' : '';
+    return '<section class="fq-explain" tabindex="-1" aria-labelledby="fq-model"><div class="fq-explain-head"><h3 id="fq-model">' + title + '</h3>' + outcome + '</div><p class="fq-model">' + esc(q.answer) + '</p>' + (q.note ? '<p class="fq-note">' + esc(q.note) + '</p>' : '') + feedback + sources(q) + '</section>';
   }
   function record(state, session, q, entry, correct) {
     if (hasGrade(entry)) return;
@@ -168,22 +168,31 @@
     state.records[q.id] = {correct, attempts:(Number(before?.attempts) || 0) + 1, at:Date.now()};
     session.entries[q.id] = entry;
   }
+  const grading = new Set();
   function renderQuestion(focus = '') {
     const s = active();
     if (!s) { home(); return; }
     const q = bank().get(String(s.ids[s.index]));
-    const entry = s.entries[q.id] || {};
+    const entry = {...s.entries[q.id]};
     const graded = hasGrade(entry);
+    if (q.kind === 'written' && !graded) entry.revealed = false;
+    const profileName=window.FrameUI.profileName();
+    const ticket=JSON.stringify([profileName,s.token,q.id]);
+    const busy=grading.has(ticket);
     const view = mount(s.title, 'practice');
     const current = s.index + 1;
     const percent = Math.round(100 * current / s.ids.length);
-    const primary = entry.revealed ? (graded ? button((current === s.ids.length ? '결과 보기' : '다음 문제') + icon('next', 17), 'next','primary') : '') : button((q.kind === 'choice' ? '정답 확인' : '모범답 확인') + icon('next', 17), 'reveal','primary', (q.kind === 'choice' && !Number.isInteger(entry.pick)) ? 'disabled' : '');
+    const submitLabel = busy ? '채점 중…' : q.kind === 'choice' ? '정답 확인' : '답안 채점하기';
+    const submitDisabled = busy || (q.kind === 'choice' && !Number.isInteger(entry.pick));
+    const primary = graded
+      ? button((current === s.ids.length ? '결과 보기' : '다음 문제') + icon('next', 17), 'next', 'primary')
+      : button(submitLabel + icon('next', 17), 'reveal', 'primary', submitDisabled ? 'disabled' : '');
     view.innerHTML = '<div class="fq-session-bar"><button type="button" class="fq-leave" data-fq="home">' + icon('back',16) + ' 학습 홈</button><span>문제 풀이</span></div>' +
       '<div class="fq-progress-head"><h1>' + esc(s.title) + '</h1><span><b>' + current + '</b> / ' + s.ids.length + '</span></div>' +
       '<div class="fq-progress" role="progressbar" aria-label="문제 위치" aria-valuemin="0" aria-valuemax="' + s.ids.length + '" aria-valuenow="' + current + '"><span style="width:' + percent + '%"></span></div>' +
       '<article class="fq-card fq-question"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span><span class="fq-id">' + q.id + '번</span></div>' +
       '<h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' + answerBody(q, entry) + explanation(q, entry) +
-      '<div class="fq-controls">' + button(icon('back', 16) + ' 이전 문제','prev','plain', s.index === 0 ? 'disabled' : '') + '<div class="fq-controls-right">' + (!entry.revealed ? button('아직 모르겠어요', 'unknown', 'plain') : '') + primary + '</div></div></article>';
+      '<div class="fq-controls">' + button(icon('back', 16) + ' 이전 문제','prev','plain', s.index === 0 ? 'disabled' : '') + '<div class="fq-controls-right">' + (!entry.revealed ? button('아직 모르겠어요', 'unknown', 'plain', busy ? 'disabled' : '') : '') + primary + '</div></div></article>';
     function edit(task, after) {
       const state = read(), now = active(state);
       if (!now || now.token !== s.token || now.index !== s.index) { resume(); return; }
@@ -193,8 +202,9 @@
       if (after) after();
     }
     const textInput = view.querySelector('#fq-written');
+    if (textInput) textInput.disabled = busy;
     if (textInput) textInput.addEventListener('input', () => edit((state, now, latest) => {
-      if (!latest.revealed) { latest.text = textInput.value; now.entries[q.id] = latest; }
+      if (!hasGrade(latest)) { latest.text = textInput.value; now.entries[q.id] = latest; }
     }));
     const options = view.querySelector('.fq-options');
     if (options) options.addEventListener('change', event => {
@@ -208,19 +218,47 @@
         if (confirm) confirm.disabled = false;
       });
     });
-    const self = correct => edit((state, now, latest) => {
-      if (q.kind !== 'choice' && latest.revealed) record(state, now, q, latest, correct);
-    }, () => renderQuestion('graded'));
+    async function submitWritten(){
+      if(grading.has(ticket))return;
+      const answer=(textInput?.value ?? entry.text ?? '').trim();
+      if(!answer){window.FrameUI.notify('답을 먼저 입력하거나 ‘아직 모르겠어요’를 선택해 주세요.');textInput?.focus();return;}
+      if(answer.length>1200){window.FrameUI.notify('답은 1,200자 이내로 입력해 주세요.');return;}
+      edit((state, now, latest) => {
+        latest.text = answer;
+        now.entries[q.id] = latest;
+      });
+      grading.add(ticket);
+      view.querySelector('[data-fq="unknown"]').disabled = true;
+      const submit=view.querySelector('[data-fq="reveal"]');submit.disabled=true;submit.textContent='채점 중…';
+      if(textInput)textInput.disabled=true;
+      try{
+        const result=await window.FrameGrade.grade(q,answer);
+        if(window.FrameUI.profileName()!==profileName)return;
+        const state=read(),session=active(state);
+        if(!session||session.token!==s.token)return;
+        const latest=session.entries[q.id]||{};
+        if(hasGrade(latest)||((latest.text||'').trim()!==answer))return;
+        latest.revealed=true;latest.feedback=result.reason;
+        record(state,session,q,latest,result.correct);
+        save(state);
+      }catch(error){
+        if(window.FrameUI.profileName()===profileName)window.FrameUI.notify(error.name==='TimeoutError'?'응답이 지연됐습니다. 답을 다시 제출해 주세요.':(error instanceof TypeError ? '채점 서버에 연결하지 못했습니다. 답을 다시 제출해 주세요.' : error.message));
+      }finally{
+        grading.delete(ticket);
+        const current=active();
+        if(location.hash==='#practice'&&window.FrameUI.profileName()===profileName&&current?.token===s.token&&current.index===s.index)renderQuestion('explain');
+      }
+    }
     bind(view, {
-      home, correct:() => self(true), wrong:() => self(false),
+      home,
       unknown:() => edit((state, now, latest) => {
-        if (latest.revealed) return;
+        if (hasGrade(latest) || grading.has(ticket)) return;
         if (textInput) latest.text = textInput.value;
         if (q.kind === 'choice') delete latest.pick;
         latest.revealed = true;
         record(state, now, q, latest, false);
       }, () => renderQuestion('explain')),
-      reveal:() => edit((state, now, latest) => {
+      reveal:() => q.kind==='written' ? submitWritten() : edit((state, now, latest) => {
         if (latest.revealed || (q.kind === 'choice' && !Number.isInteger(latest.pick))) return;
         if (textInput) latest.text = textInput.value;
         latest.revealed = true;
