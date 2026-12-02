@@ -48,16 +48,18 @@
     } catch (_) { usingMemory = true; }
     return memory;
   }
-  function save(state) {
+  function save(state, localChange=true) {
     if (!key) return;
+    if (localChange) state.sessionAt = Math.max(Date.now(), (state.sessionAt || 0)+1);
     memory = state;
     if (!usingMemory) {
       try { window.localStorage.setItem(key, JSON.stringify(state)); }
       catch (_) { usingMemory = true; }
     }
+    if(localChange) window.FrameSync?.changed();
     if (usingMemory && !storageNoticeShown) {
       storageNoticeShown = true;
-      window.FrameUI?.notify?.('기기에 저장할 수 없어 이 창에서만 기록을 보관합니다.');
+      window.FrameUI?.notify?.('이 기기에 임시 기록을 저장할 수 없습니다. 창을 닫기 전에 서버 저장 상태를 확인해 주세요.');
     }
   }
   function active(state = read()) {
@@ -303,5 +305,5 @@
     view.insertAdjacentHTML('beforeend','<div class="fq-sectionbar"><h2>학습한 작품 <b>' + rows.length + '</b></h2>' + (stats.wrong ? button('오답노트 ' + icon('next',15),'review','small') : '') + '</div><div class="fq-card fq-work-list">' + rows.join('') + '</div>');
     bind(view,{home,review:() => renderReview()});
   }
-  window.FrameQuiz = {selectProfile, hasLegacy, importLegacy, start, resume, getActive, getRecords, getStats, renderReview, renderStats, renderResults, hasResults, home};
+  window.FrameQuiz = {snapshot:read, restore:state=>save(state,false), selectProfile, hasLegacy, importLegacy, start, resume, getActive, getRecords, getStats, renderReview, renderStats, renderResults, hasResults, home};
 })();

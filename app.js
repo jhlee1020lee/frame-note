@@ -84,9 +84,10 @@ function setup(selected=''){
  dlg.showModal();
 }
 dlg.addEventListener('close',()=>{if(lastFocus?.isConnected)lastFocus.focus()});dlg.addEventListener('click',e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}});
-const sessionKey='frame-note.active-name.v1';
+const sessionKey='frame-note.cloud-name.v1';
 function normalizeName(text){return String(text||'').normalize('NFC').trim().replace(/\s+/g,' ').slice(0,32)}
 let profile='';
+let loadingProfile=false;
 try { profile=normalizeName(sessionStorage.getItem(sessionKey)); } catch (_) {}
 window.FrameQuiz.selectProfile(profile);
 function refreshIdentity(){
@@ -97,11 +98,11 @@ function refreshIdentity(){
 function login(){
  document.title='이름으로 로그인 | 프레임노트';
  view.className='page login-page';
- view.innerHTML='<section class="login-card"><div class="login-art"><img src="hero.webp" alt=""></div><div class="login-panel"><h1>이름으로 로그인</h1><p>이름을 입력하면 내 풀이 기록과 오답노트를 이어서 볼 수 있어요.</p><form id="login-form"><label for="profile-name">이름 또는 별명</label><input id="profile-name" required maxlength="32" autocomplete="off" placeholder="사용할 이름 입력"><div id="legacy-option"></div><button class="btn primary" type="submit">학습 시작하기</button></form><small>기록은 이 브라우저에 저장됩니다. 같은 이름을 입력하면 같은 기록이 열려요.</small></div></section>';
+ view.innerHTML='<section class="login-card"><div class="login-art"><img src="hero.webp" alt=""></div><div class="login-panel"><h1>이름으로 로그인</h1><p>이름을 입력하면 내 풀이 기록과 오답노트를 이어서 볼 수 있어요.</p><form id="login-form"><label for="profile-name">이름 또는 별명</label><input id="profile-name" required maxlength="32" autocomplete="off" placeholder="사용할 이름 입력"><div id="legacy-option"></div><button class="btn primary" type="submit">학습 시작하기</button></form><small>기존 풀이 기록도 서버에 저장됩니다. 다른 기기에서 같은 이름을 입력하면 이어서 풀 수 있어요. 이름을 아는 사람은 답안과 기록을 보거나 바꿀 수 있습니다.</small></div></section>';
  if(window.FrameQuiz.hasLegacy())document.querySelector('#legacy-option').innerHTML='<label class="legacy-choice"><input type="checkbox" id="take-legacy"> 이전에 이름 없이 푼 기록 가져오기</label>';
  const field=document.querySelector('#profile-name');
  field.oninput=()=>field.setCustomValidity('');
- document.querySelector('#login-form').onsubmit=e=>{
+ document.querySelector('#login-form').onsubmit=async e=>{
   e.preventDefault();
   const name=normalizeName(field.value);
   if(!name){field.setCustomValidity('이름을 입력해 주세요.');field.reportValidity();return}
@@ -109,17 +110,24 @@ function login(){
   profile=name;window.FrameQuiz.selectProfile(name);
   try {sessionStorage.setItem(sessionKey,name)} catch (_) {}
   if(migrate && !window.FrameQuiz.importLegacy())notify('이전 기록을 가져오지 못했습니다. 기존 기록은 보관됩니다.');
-  refreshIdentity();route();
+  await openProfile();
  };
 }
-document.querySelector('#logout').onclick=()=>{
+document.querySelector('#logout').onclick=async()=>{
+ await window.FrameSync.now();
  profile='';window.FrameQuiz.selectProfile('');try {sessionStorage.removeItem(sessionKey)} catch (_) {}
  workType='all';week=find='';if(dlg.open)dlg.close();
  history.replaceState(null,'','#home');refreshIdentity();login();document.querySelector('#profile-name').focus();
 };
 refreshIdentity();
 window.FrameUI={mount,home,icon,esc,notify,launch,profileName:()=>profile};
+async function openProfile(){
+ loadingProfile=true;refreshIdentity();view.innerHTML='<p role="status">학습 기록을 불러오는 중입니다.</p>';
+ await window.FrameSync.now();
+ loadingProfile=false;route();
+}
 function route(){
+ if(loadingProfile)return;
  if(!profile){login();return}
  switch(location.hash){
   case '#review': return window.FrameQuiz.renderReview();
@@ -132,5 +140,7 @@ function route(){
 }
 document.querySelectorAll('.site-head a').forEach(a=>a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();const h=a.getAttribute('href');if(location.hash!==h)history.pushState(null,'',h);route()}));
 window.addEventListener('hashchange',route);
-document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon,17));route();
+document.querySelector('#sync-status').onclick=()=>window.FrameSync.now();
+window.addEventListener('frame-sync-restored',()=>{if(profile&&!dlg.open)route()});
+document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon,17));if(profile)openProfile();else route();
 })();
