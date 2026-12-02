@@ -191,7 +191,7 @@
       '<div class="fq-progress-head"><h1>' + esc(s.title) + '</h1><span><b>' + current + '</b> / ' + s.ids.length + '</span></div>' +
       '<div class="fq-progress" role="progressbar" aria-label="문제 위치" aria-valuemin="0" aria-valuemax="' + s.ids.length + '" aria-valuenow="' + current + '"><span style="width:' + percent + '%"></span></div>' +
       '<article class="fq-card fq-question"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span><span class="fq-id">' + q.id + '번</span></div>' +
-      '<h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' + answerBody(q, entry) + explanation(q, entry) +
+      '<h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' + window.FrameUI.characterGuide(q.work) + answerBody(q, entry) + explanation(q, entry) +
       '<div class="fq-controls">' + button(icon('back', 16) + ' 이전 문제','prev','plain', s.index === 0 ? 'disabled' : '') + '<div class="fq-controls-right">' + (!entry.revealed ? button('아직 모르겠어요', 'unknown', 'plain', busy ? 'disabled' : '') : '') + primary + '</div></div></article>';
     function edit(task, after) {
       const state = read(), now = active(state);

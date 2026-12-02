@@ -70,12 +70,28 @@ function launch(ids,title){if(!ids.length){notify('이 범위에 해당하는 �
  if(active&&!window.confirm('새 연습을 시작할까요? 현재 연습의 이어풀기는 교체되며 채점한 기록은 보관됩니다.'))return;
  if(dlg.open)dlg.close();window.FrameQuiz.start(ids,title);
 }
+function characterGuide(work) {
+ const characters = window.FRAME_CHARACTERS[work];
+ if (!characters) return '';
+ const rows = characters.map(([name, description]) =>
+  '<div><dt>' + esc(name) + '</dt><dd>' + esc(description) + '</dd></div>'
+ ).join('');
+ return '<details class="cast-guide"><summary>' + icon('bookOpen', 18) +
+  '<span>등장인물 보기</span>' + icon('chevron', 16) + '</summary><dl aria-label="' +
+  esc(work) + ' 주요 인물">' + rows + '</dl></details>';
+}
 function setup(selected=''){
  lastFocus=document.activeElement;const content=document.querySelector('#setup-content');
  const select=(id,label,options)=>'<label class="form-field"><span>'+label+'</span><span class="select-wrap"><select id="'+id+'">'+options+'</select>'+icon('chevron',18)+'</span></label>';
  const opts=xs=>xs.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join('');
- content.innerHTML='<div class="dialog-head"><span class="tile-icon lav">'+icon('filter',22)+'</span><button class="icon-btn" id="cancel" aria-label="닫기">'+icon('x')+'</button></div><h2 id="setup-title">연습 설정</h2><form id="setup-form">'+select('s-work','작품',opts([['','전체 작품'],...works.map(w=>[w.title,w.title])]))+'<div class="form-pair">'+select('s-kind','문제 유형',opts([['all','전체 유형'],['choice','객관식'],['written','서답형']]))+select('s-size','문제 수',opts([['10','10문제'],['20','20문제'],['50','50문제'],['all','전체 문제']]))+'</div><label class="shuffle"><input id="s-shuffle" type="checkbox" checked>순서 섞기</label><div class="launch-footer"><span id="s-hint" aria-live="polite"></span><button class="btn primary" id="s-start">'+icon('play',16)+'시작하기</button></div></form>';
- content.querySelector('#s-work').value=selected;
+ content.innerHTML='<div class="dialog-head"><span class="tile-icon lav">'+icon('filter',22)+'</span><button class="icon-btn" id="cancel" aria-label="닫기">'+icon('x')+'</button></div><h2 id="setup-title">연습 설정</h2><form id="setup-form">'+select('s-work','작품',opts([['','전체 작품'],...works.map(w=>[w.title,w.title])]))+'<div id="setup-cast"></div><div class="form-pair">'+select('s-kind','문제 유형',opts([['all','전체 유형'],['choice','객관식'],['written','서답형']]))+select('s-size','문제 수',opts([['10','10문제'],['20','20문제'],['50','50문제'],['all','전체 문제']]))+'</div><label class="shuffle"><input id="s-shuffle" type="checkbox" checked>순서 섞기</label><div class="launch-footer"><span id="s-hint" aria-live="polite"></span><button class="btn primary" id="s-start">'+icon('play',16)+'시작하기</button></div></form>';
+ const workSelect = content.querySelector('#s-work');
+ workSelect.value = selected;
+ const showCast = () => {
+  content.querySelector('#setup-cast').innerHTML = characterGuide(workSelect.value);
+ };
+ showCast();
+ workSelect.addEventListener('change', showCast);
  const pool=()=>questions.filter(q=>(!content.querySelector('#s-work').value||q.work===content.querySelector('#s-work').value)&&(content.querySelector('#s-kind').value==='all'||q.kind===content.querySelector('#s-kind').value));
  const n=()=>{let sz=content.querySelector('#s-size').value;return Math.min(pool().length,sz==='all'?Infinity:Number(sz))};
  const update=()=>{content.querySelector('#s-hint').textContent='총 '+count(pool().length)+'문제 중 '+count(n())+'문제';content.querySelector('#s-start').disabled=!n()};
@@ -120,7 +136,7 @@ document.querySelector('#logout').onclick=async()=>{
  history.replaceState(null,'','#home');refreshIdentity();login();document.querySelector('#profile-name').focus();
 };
 refreshIdentity();
-window.FrameUI={mount,home,icon,esc,notify,launch,profileName:()=>profile};
+window.FrameUI={mount,home,icon,esc,notify,launch,characterGuide,profileName:()=>profile};
 async function openProfile(){
  loadingProfile=true;refreshIdentity();view.innerHTML='<p role="status">학습 기록을 불러오는 중입니다.</p>';
  await window.FrameSync.now();
