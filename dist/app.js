@@ -132,10 +132,20 @@ function setup(selected=''){
  };
  const update=()=>{
   const work=workSelect.value, items=pool();
-  const saved=window.FrameQuiz.getActive(work?'work:'+work:undefined);
+  const sessions=window.FrameQuiz.getSessions().filter(session=>!work || session.slot==='work:'+work);
+  const saved=sessions.find(session=>session.slot==='all') || sessions[0];
   const panel=content.querySelector('#s-resume');
-  panel.innerHTML=saved?'<div class="resume-panel"><div><strong>멈춘 곳에서 이어서</strong><p>'+sessionLabel(saved)+'</p></div><button type="button" id="resume-saved" class="btn primary">이어서 풀기</button></div>':'';
-  if(saved)panel.querySelector('button').onclick=()=>continueSession(saved);
+  if(saved){
+   const selector=sessions.length>1;
+   const detail=selector
+    ? '<label class="form-field"><span>이어서 풀 연습</span><span class="select-wrap"><select id="resume-choice">'+
+      sessions.map(session=>'<option value="'+esc(session.slot)+'">'+sessionLabel(session)+'</option>').join('')+'</select>'+icon('chevron',16)+'</span></label>'
+    : '<div><strong>멈춘 곳에서 이어서</strong><p>'+sessionLabel(saved)+'</p></div>';
+   panel.innerHTML='<div class="resume-panel'+(selector?' resume-list':'')+'">'+detail+'<button type="button" id="resume-saved" class="btn primary">이어서 풀기</button></div>';
+   const choice=panel.querySelector('#resume-choice');
+   if(choice)choice.value=saved.slot;
+   panel.querySelector('button').onclick=()=>continueSession(choice?sessions.find(session=>session.slot===choice.value):saved);
+  }else{panel.replaceChildren();}
   const n=Math.min(items.length,batchSize()), left=unseen(items).length;
   content.querySelector('#s-hint').textContent='총 '+count(items.length)+'문제 중 '+count(n)+'문제';
   const start=content.querySelector('#s-start');
@@ -145,7 +155,7 @@ function setup(selected=''){
   next.hidden=!left || left===items.length;
   next.textContent='아직 안 푼 문제로 새 연습 ('+Math.min(left,batchSize())+'문제)';
  };
- update();content.querySelectorAll('select').forEach(s=>s.addEventListener('change',update));content.querySelector('#cancel').onclick=()=>dlg.close();
+ update();content.querySelectorAll('#s-work,#s-kind,#s-size').forEach(s=>s.addEventListener('change',update));content.querySelector('#cancel').onclick=()=>dlg.close();
  content.querySelector('#setup-form').onsubmit=e=>{e.preventDefault();begin(false)};
  content.querySelector('#s-unseen').onclick=()=>begin(true);
  dlg.showModal();

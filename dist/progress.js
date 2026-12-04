@@ -1,14 +1,7 @@
 (() => {
   'use strict';
   const titles = new Set(window.FRAME_BANK.works.map(work => work.title));
-  function slot(session) {
-    if (titles.has(session.title)) return 'work:' + session.title;
-    if (session.title === '전체 작품 연습') return 'all';
-    if (session.title === '랜덤 10문제') return 'random';
-    if (session.title.includes('오답')) return 'review';
-    if (session.ids.length === 1) return 'question:' + session.ids[0];
-    return 'practice';
-  }
+  const slot = session => frameSessionSlot(session, titles);
   function shape(state) {
     return {session:state?.session || null, sessionAt:state?.sessionAt || 0,
       records:state?.records || {}, paused:state?.paused || {}};

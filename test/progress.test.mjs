@@ -4,7 +4,8 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
 const window = {FRAME_BANK:{works:[{title:'기생충'},{title:'무빙'}]}};
-runInNewContext(readFileSync(new URL('../dist/progress.js',import.meta.url),'utf8'), {window});
+const sharedScripts=['slots','progress'].map(file=>readFileSync(new URL('../dist/'+file+'.js',import.meta.url),'utf8'));
+runInNewContext(sharedScripts.join('\n'), {window});
 const progress = window.FrameProgress;
 const session = (title, id) => ({title, token:'session'+id, ids:[id,id+1], index:1,
   entries:{[id+1]:{text:'작성 중'}}, finished:false});

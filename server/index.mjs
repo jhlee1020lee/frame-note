@@ -36,9 +36,10 @@ export default {async fetch(req,env){
   const saved=await prior.json();
   if(saved.paused)body.state.paused=saved.paused;
   const old=saved.session;
-  if(validSlot(old?.slot)&&old.token!==body.state.session?.token){
+  if(old&&old.token!==body.state.session?.token){
+   const slot=validSlot(old.slot)?old.slot:frameSessionSlot(old,WORK_TITLES);
    body.state.paused||={};
-   body.state.paused[old.slot]={at:saved.sessionAt,session:old.finished?null:old};
+   body.state.paused[slot]={at:saved.sessionAt,session:old.finished?null:old};
   }
  }
  const obj=await env.BUCKET.put(key,JSON.stringify(body.state),{onlyIf:body.revision===null?{etagDoesNotMatch:'*'}:{etagMatches:body.revision}});
