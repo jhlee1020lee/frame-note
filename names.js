@@ -35,6 +35,7 @@
   }
   function credit(work, name, actor, left, right, id, part) {
     if (work==='1987' && name==='이한열' && right.startsWith(' 합창단')) return '';
+    if (work==='이창' && name==='앨프리드 히치콕') return '';
     if (work === '300' && name === '레오니다스') {
       if (part === 'guide') return '성인 제라드 버틀러, 7세 일라이 스나이더, 15세 타일러 나이첼';
       if (id === 17 && !left.endsWith('왕이 된 ')) return '타일러 나이첼';
