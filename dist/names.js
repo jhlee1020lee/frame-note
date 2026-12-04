@@ -4,7 +4,7 @@
   const quote = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // A name can be followed directly by a Korean case particle or copula.
   // A longer word sharing the same prefix (such as 레이저 and 레이) is still a separate word.
-  const ending = /^(?:(?:이|가|을|를|은|는|의|에|게|께|서|와|과|도|만|로|으|부터|까지|조차|마저|뿐|한테|더러|처럼|같이|보다|야|아|라|랑|짜리|네|였|인|임|일|답|밖에|에게|하고|이다|입니다|아닌|라는|이랑|이라|들이|들|든|면|인데|씨|역)[가-힣]*)?(?=$|[^\p{L}\p{N}])/u;
+  const ending = /^(?:다|지만|여서|나|(?:이|가|을|를|은|는|의|에|게|께|서|와|과|도|만|로|으|부터|까지|조차|마저|뿐|한테|더러|처럼|같이|보다|야|아|라|랑|짜리|네|였|인|임|일|답|밖에|에게|하고|이다|입니다|아닌|라는|이랑|이라|들이|들|든|면|인데|씨|역)[가-힣]*)?(?=$|[^\p{L}\p{N}])/u;
   function dictionary(work) {
     if (matches.has(work)) return matches.get(work);
     const people = new Map();
@@ -67,7 +67,7 @@
       }
       if (name==='짐' && right.startsWith('을 정리')) return '';
     }
-    if (work==='시카고' && name==='준' && left.endsWith('보여 ')) return '';
+    if (work==='시카고' && name==='준' && (left.endsWith('보여 ') || /^다(?=$|[^가-힣])/u.test(right))) return '';
     if (work==='뉴스룸' && name==='돈' && (right.startsWith('을 대는') || left.endsWith('없는 '))) return '';
     if (work==='우주전쟁' && name==='팀' && /모자[에의].* $/.test(left.split('.').pop())) return '';
     if (work==='소셜 네트워크' && name==='숀' && right.startsWith(' 패닝')) return '';

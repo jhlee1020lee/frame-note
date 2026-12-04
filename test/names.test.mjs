@@ -14,6 +14,14 @@ test('named actors follow the character and stay inside the correct work', () =>
   assert.equal(label('뉴스룸','티파티에 돈을 대는 세력',734,'stem'),'티파티에 돈을 대는 세력');
   assert.equal(label('시카고','보여 준 일기장',68,'before'),'보여 준 일기장');
 });
+test('names retain their credits before Korean predicate and alternative endings', () => {
+  assert.equal(label('이창','돌보는 사람은 스텔라다.',268,'why'),'돌보는 사람은 스텔라(셀마 리터)다.');
+  assert.equal(label('시카고','록시지만 빌리여서',61,'why'),'록시(르네 젤위거)지만 빌리(리처드 기어)여서');
+  assert.equal(label('라라랜드','미아나 세바스찬',614,'before'),'미아(엠마 스톤)나 세바스찬(라이언 고슬링)');
+  assert.equal(label('시카고','준비하면서',66,'after'),'준비하면서');
+  assert.equal(label('시카고','신문을 건네 준다.',56,'scene'),'신문을 건네 준다.');
+  assert.equal(label('시카고','준이다.',56,'scene'),'준(디드리 굿윈)이다.');
+});
 test('a flashback can change the performer within a single explanation', () => {
   assert.match(label('300','소년 레오니다스',17,'stem'),/타일러 나이첼/);
   assert.match(label('300','왕이 된 레오니다스',17,'after'),/제라드 버틀러/);
