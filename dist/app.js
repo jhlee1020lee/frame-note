@@ -28,6 +28,7 @@ function icon(k,sz=20){return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 
 function notify(msg){const t=document.querySelector('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),2500)}
 function mount(title,activeTab='home'){
  const key = activeTab.startsWith('read/') || ['review','stats','practice','results'].includes(activeTab) ? activeTab : 'home';
+ if (location.hash === '#practice' && key !== 'practice' && profile) window.FrameSync.now();
  if(location.hash!=='#'+key) history.pushState(null,'','#'+key);
  document.title=title+' | 프레임노트';view.className='page '+(key==='home'?'dashboard':'study-page');
  document.querySelectorAll('.main-nav a').forEach(a=>{const cur=a.dataset.tab===(['review','stats'].includes(key)?key:'home');a.toggleAttribute('data-current',cur);if(cur)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
@@ -41,10 +42,10 @@ function smallStat(name,n,unit,ico,color){
 }
 function home(){
  const qz=window.FrameQuiz, stats=qz.getStats(),active=qz.getActive();mount('학습 홈');
- view.innerHTML='<section class="hero" aria-labelledby="hero-heading"><div class="hero-art"><img src="hero.webp" alt="" width="1448" height="1086" fetchpriority="high"></div><div class="hero-copy"><div class="hero-tag">'+icon('clapper',16)+'기말고사 대비</div><h1 id="hero-heading">커뮤니케이션학<br>영상 문제풀이</h1><p>영화와 드라마 27편의 장면을 떠올리며 풀어보세요.</p><div class="hero-actions"><button id="launch" class="btn primary">'+icon('play',17)+(active?'이어 풀기':'연습 시작하기')+'</button><button id="second" class="btn quiet">'+icon(active?'filter':'shuffle',17)+(active?'새 연습 설정':'랜덤 10문제')+'</button></div></div></section>'+
+ view.innerHTML='<section class="hero" aria-labelledby="hero-heading"><div class="hero-art"><img src="hero.webp" alt="" width="1448" height="1086" fetchpriority="high"></div><div class="hero-copy"><div class="hero-tag">'+icon('clapper',16)+'기말고사 대비</div><h1 id="hero-heading">커뮤니케이션학<br>영상 문제풀이</h1><p>'+(active?esc(active.title)+'　'+active.total+'문제 중 '+active.position+'번째':'영화와 드라마 27편의 장면을 떠올리며 풀어보세요.')+'</p><div class="hero-actions"><button id="launch" class="btn primary">'+icon('play',17)+(active?'이어서 풀기':'연습 시작하기')+'</button><button id="second" class="btn quiet">'+icon(active?'filter':'shuffle',17)+(active?'새 연습 설정':'랜덤 10문제')+'</button></div></div></section>'+
  '<section class="metrics" aria-label="내 학습 현황">'+smallStat('전체 문항',questions.length,'문제','layers','purple')+smallStat('푼 문제',stats.done,'문제','checkCircle','mint')+smallStat('정답률',stats.accuracy,'%','target','apricot')+'</section>'+
  '<section class="library" aria-labelledby="library-title"><div class="library-head"><div><h2 id="library-title">작품별 문제</h2><p>복습할 작품을 골라 연습을 시작하세요.</p></div><div class="library-search">'+icon('search',19)+'<input id="find" type="search" aria-label="작품명 또는 문제 번호 검색" placeholder="작품명 또는 문제 번호" autocomplete="off"></div></div><div class="library-filters"><div id="tabs" class="tabs" aria-label="작품 유형"></div><label class="select-wrap"><span class="sr">주차 선택</span><select id="week"><option value="">전체 주차</option>'+[...new Set(works.map(w=>w.week))].map(w=>'<option value="'+w+'">'+w+'주차</option>').join('')+'</select>'+icon('chevron',17)+'</label></div><div id="works" class="works"></div></section>';
- document.querySelector('#launch').onclick=()=>active?qz.resume():setup();
+ document.querySelector('#launch').onclick=()=>active?qz.resume(active.slot):setup();
  document.querySelector('#second').onclick=()=>active?setup():launch(random(questions.map(q=>q.id)).slice(0,10),'랜덤 10문제');
  const finder=document.querySelector('#find');finder.value=find;finder.oninput=()=>{find=finder.value;library()};
  const weekEl=document.querySelector('#week');weekEl.value=week;weekEl.onchange=()=>{week=weekEl.value;library()};drawTabs();library();
@@ -54,37 +55,57 @@ function drawTabs(){document.querySelector('#tabs').innerHTML=[['all','전체'],
 function clean(s){return String(s).toLowerCase().replace(/\s/g,'')}
 function library(){
  const el=document.querySelector('#works'), txt=find.trim(), records=window.FrameQuiz.getRecords();
+ const saved = new Map(window.FrameQuiz.getSessions().map(s=>[s.slot,s]));
  const number=txt.match(/^(?:#|제)?\s*(\d+)\s*(?:번)?$/);const byNumber=number?questions.find(q=>q.id===Number(number[1])):null;
  const filtered=works.filter(w=>(!week||String(w.week)===week)&&(workType==='all'||(workType==='tv')===drama.has(w.title))&&(!txt||clean(w.title).includes(clean(txt))));
  let html='';
- if(byNumber&&(!week||String(byNumber.week)===week)&&(workType==='all'||(workType==='tv')===drama.has(byNumber.work))) html='<button class="number-result" id="number-result"><span class="tile-icon purple">'+icon('list',24)+'</span><span><small>'+esc(byNumber.work)+'　|　'+byNumber.week+'주차</small><strong>'+byNumber.id+'번　'+esc(byNumber.stem)+'</strong></span>'+icon('right',17)+'</button>';
+ if(byNumber&&(!week||String(byNumber.week)===week)&&(workType==='all'||(workType==='tv')===drama.has(byNumber.work))) html='<button class="number-result" id="number-result"><span class="tile-icon purple">'+icon('list',24)+'</span><span><small>'+esc(byNumber.work)+'　|　'+byNumber.week+'주차</small><strong>'+byNumber.id+'번　'+esc(window.FrameNames.annotate(byNumber.work,byNumber.stem,byNumber.id,'stem'))+'</strong></span>'+icon('right',17)+'</button>';
  html+=filtered.map(w=>{const ix=works.indexOf(w),ids=workIds.get(w.title),n=ids.filter(id=>Object.hasOwn(records,id)).length,series=drama.has(w.title),color=['lav','sage','bisque','aqua','rose','blue'][ix%6];
- return '<button class="work-card" data-work="'+ix+'"><span class="tile-icon '+color+'">'+icon(series?'tv':ix%3===1?'film':'clapper',25)+'</span><span class="work-text"><small>'+w.week+'주차 <i></i> '+(series?'드라마':'영화')+'</small><strong>'+esc(w.title)+'</strong><span>'+icon('layers',13)+count(w.count)+'문제'+(n?' <em>'+n+'개 풀이</em>':'')+'</span></span><span class="work-angle">'+icon('right',15)+'</span></button>'}).join('');
+ const paused=saved.get('work:'+w.title);
+ return '<button class="work-card" data-work="'+ix+'"><span class="tile-icon '+color+'">'+icon(series?'tv':ix%3===1?'film':'clapper',25)+'</span><span class="work-text"><small>'+w.week+'주차 <i></i> '+(series?'드라마':'영화')+'</small><strong>'+esc(w.title)+'</strong><span>'+icon('layers',13)+count(w.count)+'문제'+(paused?' <em>이어서 풀기</em>':n?' <em>'+n+'개 풀이</em>':'')+'</span></span><span class="work-angle">'+icon('right',15)+'</span></button>'}).join('');
  el.innerHTML=html||'<div class="empty-search">'+icon('search',27)+'<strong>검색 결과가 없어요</strong><span>다른 작품명이나 문제 번호를 입력해 보세요.</span><button class="btn quiet" id="clear">필터 초기화</button></div>';
  el.querySelectorAll('[data-work]').forEach(b=>b.onclick=()=>{const w=works[+b.dataset.work];setup(w.title)});
  if(el.querySelector('#number-result')) el.querySelector('#number-result').onclick=()=>launch([byNumber.id],byNumber.work+' '+byNumber.id+'번');
  if(el.querySelector('#clear')) el.querySelector('#clear').onclick=()=>{week=find='';workType='all';home();document.querySelector('#find').focus()};
 }
 function random(ids){let a=[...ids];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function launch(ids,title){if(!ids.length){notify('이 범위에 해당하는 문제가 없습니다.');return}const active=window.FrameQuiz.getActive();
- if(active&&!window.confirm('새 연습을 시작할까요? 현재 연습의 이어풀기는 교체되며 채점한 기록은 보관됩니다.'))return;
- if(dlg.open)dlg.close();window.FrameQuiz.start(ids,title);
+function sessionLabel(s) { return esc(s.title)+'　'+s.total+'문제 중 '+s.position+'번째 ('+s.questionId+'번)'; }
+function continueSession(s) {
+ if(dlg.open)dlg.close();
+ window.FrameQuiz.resume(s.slot);
+}
+function launch(ids,title,fromSetup=false){
+ if(!ids.length){notify('이 범위에 해당하는 문제가 없습니다.');return}
+ const quiz=window.FrameQuiz;
+ const begin=()=>{if(dlg.open)dlg.close();quiz.start(ids,title)};
+ const slot=window.FrameProgress.slot({ids,title});
+ const saved=quiz.getActive(slot) || (ids.length===1 && quiz.getSessions().find(s=>s.questionId===ids[0]));
+ if(!saved || fromSetup){begin();return}
+ lastFocus=document.activeElement;
+ const content=document.querySelector('#setup-content');
+ content.innerHTML='<div class="dialog-head"><span class="tile-icon lav">'+icon('bookmark',22)+'</span><button class="icon-btn" id="cancel" aria-label="닫기">'+icon('x')+'</button></div><h2 id="setup-title">진행 중인 연습</h2><p class="resume-description">'+sessionLabel(saved)+'</p><div class="resume-actions"><button type="button" id="resume-saved" class="btn primary">이어서 풀기</button><button type="button" id="start-fresh" class="btn quiet">새로 시작하기</button></div>';
+ content.querySelector('#resume-saved').onclick=()=>continueSession(saved);
+ content.querySelector('#start-fresh').onclick=begin;
+ content.querySelector('#cancel').onclick=()=>dlg.close();
+ if(!dlg.open)dlg.showModal();
 }
 function characterGuide(work) {
  const characters = window.FRAME_CHARACTERS[work];
  if (!characters) return '';
  const rows = characters.map(([name, description]) =>
-  '<div><dt>' + esc(name) + '</dt><dd>' + esc(description) + '</dd></div>'
+  '<div><dt>' + esc(window.FrameNames.annotate(work,name,null,'guide')) + '</dt><dd>' + esc(window.FrameNames.annotate(work,description,null,'description')) + '</dd></div>'
  ).join('');
+ const source=window.FRAME_CAST_SOURCES[work];
  return '<details class="cast-guide"><summary>' + icon('bookOpen', 18) +
   '<span>등장인물 보기</span>' + icon('chevron', 16) + '</summary><dl aria-label="' +
-  esc(work) + ' 주요 인물">' + rows + '</dl></details>';
+  esc(work) + ' 주요 인물">' + rows + '</dl><a class="cast-source" href="'+esc(source)+
+  '" target="_blank" rel="noopener noreferrer">출연진 자료</a></details>';
 }
 function setup(selected=''){
  lastFocus=document.activeElement;const content=document.querySelector('#setup-content');
  const select=(id,label,options)=>'<label class="form-field"><span>'+label+'</span><span class="select-wrap"><select id="'+id+'">'+options+'</select>'+icon('chevron',18)+'</span></label>';
  const opts=xs=>xs.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join('');
- content.innerHTML='<div class="dialog-head"><span class="tile-icon lav">'+icon('filter',22)+'</span><button class="icon-btn" id="cancel" aria-label="닫기">'+icon('x')+'</button></div><h2 id="setup-title">연습 설정</h2><form id="setup-form">'+select('s-work','작품',opts([['','전체 작품'],...works.map(w=>[w.title,w.title])]))+'<div id="setup-cast"></div><div class="form-pair">'+select('s-kind','문제 유형',opts([['all','전체 유형'],['choice','객관식'],['written','서답형']]))+select('s-size','문제 수',opts([['10','10문제'],['20','20문제'],['50','50문제'],['all','전체 문제']]))+'</div><label class="shuffle"><input id="s-shuffle" type="checkbox" checked>순서 섞기</label><div class="launch-footer"><span id="s-hint" aria-live="polite"></span><button class="btn primary" id="s-start">'+icon('play',16)+'시작하기</button></div></form>';
+ content.innerHTML='<div class="dialog-head"><span class="tile-icon lav">'+icon('filter',22)+'</span><button class="icon-btn" id="cancel" aria-label="닫기">'+icon('x')+'</button></div><h2 id="setup-title">연습 설정</h2><form id="setup-form">'+select('s-work','작품',opts([['','전체 작품'],...works.map(w=>[w.title,w.title])]))+'<div id="s-resume" aria-live="polite"></div><div id="setup-cast"></div><div class="form-pair">'+select('s-kind','문제 유형',opts([['all','전체 유형'],['choice','객관식'],['written','서답형']]))+select('s-size','문제 수',opts([['10','10문제'],['20','20문제'],['50','50문제'],['all','전체 문제']]))+'</div><label class="shuffle"><input id="s-shuffle" type="checkbox" checked>순서 섞기</label><div class="launch-footer"><span id="s-hint" aria-live="polite"></span><button class="btn primary" id="s-start"></button></div><button type="button" class="btn quiet unseen-btn" id="s-unseen" hidden></button></form>';
  const workSelect = content.querySelector('#s-work');
  workSelect.value = selected;
  const showWorkGuides = () => {
@@ -101,10 +122,32 @@ function setup(selected=''){
  showWorkGuides();
  workSelect.addEventListener('change', showWorkGuides);
  const pool=()=>questions.filter(q=>(!content.querySelector('#s-work').value||q.work===content.querySelector('#s-work').value)&&(content.querySelector('#s-kind').value==='all'||q.kind===content.querySelector('#s-kind').value));
- const n=()=>{let sz=content.querySelector('#s-size').value;return Math.min(pool().length,sz==='all'?Infinity:Number(sz))};
- const update=()=>{content.querySelector('#s-hint').textContent='총 '+count(pool().length)+'문제 중 '+count(n())+'문제';content.querySelector('#s-start').disabled=!n()};
+ const batchSize=()=>{const size=content.querySelector('#s-size').value;return size==='all'?Infinity:Number(size)};
+ const unseen=items=>{const records=window.FrameQuiz.getRecords();return items.filter(q=>!records[q.id])};
+ const begin=onlyUnseen=>{
+  const items=pool();
+  let ids=(onlyUnseen?unseen(items):items).map(q=>q.id);
+  if(content.querySelector('#s-shuffle').checked)ids=random(ids);
+  launch(ids.slice(0,batchSize()),workSelect.value||'전체 작품 연습',true);
+ };
+ const update=()=>{
+  const work=workSelect.value, items=pool();
+  const saved=window.FrameQuiz.getActive(work?'work:'+work:undefined);
+  const panel=content.querySelector('#s-resume');
+  panel.innerHTML=saved?'<div class="resume-panel"><div><strong>멈춘 곳에서 이어서</strong><p>'+sessionLabel(saved)+'</p></div><button type="button" id="resume-saved" class="btn primary">이어서 풀기</button></div>':'';
+  if(saved)panel.querySelector('button').onclick=()=>continueSession(saved);
+  const n=Math.min(items.length,batchSize()), left=unseen(items).length;
+  content.querySelector('#s-hint').textContent='총 '+count(items.length)+'문제 중 '+count(n)+'문제';
+  const start=content.querySelector('#s-start');
+  start.textContent=saved || left<items.length?'새로 시작하기':'시작하기';
+  start.disabled=!n;
+  const next=content.querySelector('#s-unseen');
+  next.hidden=!left || left===items.length;
+  next.textContent='아직 안 푼 문제로 새 연습 ('+Math.min(left,batchSize())+'문제)';
+ };
  update();content.querySelectorAll('select').forEach(s=>s.addEventListener('change',update));content.querySelector('#cancel').onclick=()=>dlg.close();
- content.querySelector('#setup-form').onsubmit=e=>{e.preventDefault();let ids=pool().map(q=>q.id);if(content.querySelector('#s-shuffle').checked)ids=random(ids);const title=content.querySelector('#s-work').value||'전체 작품 연습';launch(ids.slice(0,n()),title)};
+ content.querySelector('#setup-form').onsubmit=e=>{e.preventDefault();begin(false)};
+ content.querySelector('#s-unseen').onclick=()=>begin(true);
  dlg.showModal();
 }
 dlg.addEventListener('close',()=>{if(lastFocus?.isConnected)lastFocus.focus()});dlg.addEventListener('click',e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}});
@@ -167,6 +210,10 @@ function route(){
 document.querySelectorAll('.site-head a').forEach(a=>a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();const h=a.getAttribute('href');if(location.hash!==h)history.pushState(null,'',h);route()}));
 window.addEventListener('hashchange',route);
 document.querySelector('#sync-status').onclick=()=>window.FrameSync.now();
-window.addEventListener('frame-sync-restored',()=>{if(profile&&!dlg.open)route()});
+window.addEventListener('frame-sync-restored',()=>{
+ if(!profile)return;
+ if(!dlg.open){route();return}
+ dlg.querySelector('#s-work')?.dispatchEvent(new Event('change'));
+});
 document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon,17));if(profile)openProfile();else route();
 })();

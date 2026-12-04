@@ -50,7 +50,10 @@
   }
   function save(state, localChange=true) {
     if (!key) return;
-    if (localChange) state.sessionAt = Math.max(Date.now(), (state.sessionAt || 0)+1);
+    if (localChange) {
+      state.sessionAt = Math.max(Date.now(), (state.sessionAt || 0)+1);
+      if (state.session) state.session.slot = window.FrameProgress.slot(state.session);
+    }
     memory = state;
     if (!usingMemory) {
       try { window.localStorage.setItem(key, JSON.stringify(state)); }
@@ -66,9 +69,15 @@
     const s = state.session;
     return s && !s.finished && Array.isArray(s.ids) && s.ids.length && bank().has(String(s.ids[s.index])) ? s : null;
   }
-  function getActive() {
-    const s = active();
-    return s ? {title:s.title, position:s.index + 1, total:s.ids.length} : null;
+  function getSessions() {
+    return window.FrameProgress.available(read()).map(([slot, {session}]) => ({
+      slot, title:session.title, position:session.index + 1, total:session.ids.length,
+      questionId:session.ids[session.index], token:session.token
+    }));
+  }
+  function getActive(slot) {
+    const sessions = getSessions();
+    return (slot ? sessions.find(s => s.slot === slot) : sessions[0]) || null;
   }
   function getRecords() {
     const entries = Object.entries(read().records).filter(([id, rec]) => bank().has(id) && rec && typeof rec.correct === 'boolean');
@@ -91,6 +100,7 @@
   };
   function icon(name, size = 18) { return '<svg aria-hidden="true" focusable="false" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + (sym[name] || '') + '</svg>'; }
   const esc = val => String(val ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+  const named = (q, text, part) => esc(window.FrameNames.annotate(q.work, text, q.id, part));
   const count = n => n.toLocaleString('ko-KR');
   const format = q => q.kind === 'choice' ? '객관식' : '서답형';
   const context = q => [q.week ? q.week + '주차' : '', q.work || '', q.episode ? q.episode + '회' : ''].filter(Boolean).map(esc).join('<i aria-hidden="true"></i>');
@@ -131,12 +141,24 @@
     const valid = Array.from(new Set(Array.from(ids || [], id => bank().get(String(id))?.id).filter(id => id != null)));
     if (!valid.length) { window.FrameUI.notify?.('풀 수 있는 문제가 없습니다.'); return false; }
     const state = read();
-    state.session = {token:Date.now().toString(36) + Math.random().toString(36).slice(2, 9), title:String(title || '문제 풀기'), ids:valid, index:0, entries:{}, finished:false};
+    const session = {token:Date.now().toString(36) + Math.random().toString(36).slice(2, 9), title:String(title || '문제 풀기'), ids:valid, index:0, entries:{}, finished:false};
+    window.FrameProgress.activate(state, session);
     save(state);
     renderQuestion();
     return true;
   }
-  function resume() { if (active()) renderQuestion(); else home(); }
+  function resume(slot) {
+    const state = read();
+    const saved = window.FrameProgress.available(state);
+    const selected = slot ? saved.find(([id]) => id === slot) : saved[0];
+    if (!selected) { home(); return; }
+    const session = selected[1].session;
+    if (state.session?.token !== session.token) {
+      window.FrameProgress.activate(state, session);
+      save(state);
+    }
+    renderQuestion('question');
+  }
   function answerBody(q, entry) {
     if (q.kind === 'choice') {
       return '<fieldset class="fq-options"' + (entry.revealed ? ' disabled' : '') + '><legend class="fq-visually-hidden">보기 선택</legend>' + q.options.map((text, i) => {
@@ -146,21 +168,25 @@
         const mark = showCorrect ? '<span class="fq-opt-mark">' + icon('check', 16) + '정답</span>' : showWrong ? '<span class="fq-opt-mark">' + icon('close', 15) + '내 선택</span>' : '';
         const clean = String(text).replace(/^[①②③④⑤⑥⑦⑧⑨⑩]\s*/, '');
         const cls = (selected ? ' fq-selected' : '') + (showCorrect ? ' fq-opt-correct' : '') + (showWrong ? ' fq-opt-wrong' : '');
-        return '<label class="fq-option' + cls + '"><input type="radio" name="fq-option" value="' + i + '"' + (selected ? ' checked' : '') + '><span class="fq-option-no" aria-hidden="true">' + (i + 1) + '</span><span class="fq-option-text">' + esc(clean) + '</span>' + mark + '</label>';
+        return '<label class="fq-option' + cls + '"><input type="radio" name="fq-option" value="' + i + '"' + (selected ? ' checked' : '') + '><span class="fq-option-no" aria-hidden="true">' + (i + 1) + '</span><span class="fq-option-text">' + named(q, clean, 'option') + '</span>' + mark + '</label>';
       }).join('') + '</fieldset>';
     }
     if (entry.revealed) return '<div class="fq-own"><span>내 답</span><p>' + (entry.text?.trim() ? esc(entry.text) : '작성한 답이 없습니다.') + '</p></div>';
     return '<label class="fq-input-label" for="fq-written">내 답</label><textarea class="fq-written" id="fq-written" rows="4" maxlength="1200" aria-describedby="fq-grading-note" placeholder="기억나는 장면이나 답을 적어 보세요.">' + esc(entry.text || '') + '</textarea><p class="fq-note" id="fq-grading-note">의미 채점이 필요하면 문항과 작성한 답을 OpenAI로 보냅니다.</p>';
   }
   function studyExplanation(q, feedback = '') {
-    const {scene, why, cue, contextLabel = '장면 떠올리기'} = q.study;
+    const {before, scene, after, why, cue, contextLabel = '장면 떠올리기'} = q.study;
     const position = cue ? '<small class="fq-scene-cue">자료 기준 ' + esc(cue) + '</small>' : '';
     const personal = feedback
       ? '<p class="fq-feedback"><strong>내 답 채점 이유</strong> ' + esc(feedback) + '</p>'
       : '';
-    return '<p class="fq-model">' + esc(q.answer) + '</p>' + personal +
-      '<dl class="fq-study"><dt>' + esc(contextLabel) + position + '</dt><dd>' + esc(scene) + '</dd>' +
-      '<dt>정답의 단서</dt><dd>' + esc(why) + '</dd></dl>' +
+    const step = (part, label, text, cue = '') => '<dt class="fq-step fq-step-' + part + '">' + label +
+      cue + '</dt><dd data-study="' + part + '">' + named(q, text, part) + '</dd>';
+    return '<p class="fq-model">' + named(q, q.answer, 'answer') + '</p>' + personal + '<dl class="fq-study">' +
+      step('before', q.id === 943 ? '작품의 도입 장면' : '앞 장면', before) +
+      step('scene', esc(contextLabel), scene, position) +
+      step('after', q.id === 943 ? '도입에 이어지는 장면' : '뒤 장면', after) +
+      step('why', '정답의 단서', why) + '</dl>' +
       '<details class="fq-evidence"><summary>근거와 확인 위치</summary><p class="fq-note">' +
       esc(q.note) + '</p>' + sources(q) + '</details>';
   }
@@ -205,7 +231,7 @@
       '<div class="fq-progress-head"><h1>' + esc(s.title) + '</h1><span><b>' + current + '</b> / ' + s.ids.length + '</span></div>' +
       '<div class="fq-progress" role="progressbar" aria-label="문제 위치" aria-valuemin="0" aria-valuemax="' + s.ids.length + '" aria-valuenow="' + current + '"><span style="width:' + percent + '%"></span></div>' +
       '<article class="fq-card fq-question"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span><span class="fq-id">' + q.id + '번</span></div>' +
-      '<h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' + window.FrameUI.characterGuide(q.work) + answerBody(q, entry) + explanation(q, entry) +
+      '<h2 class="fq-stem" tabindex="-1">' + named(q,q.stem,'stem') + '</h2>' + window.FrameUI.characterGuide(q.work) + answerBody(q, entry) + explanation(q, entry) +
       '<div class="fq-controls">' + button(icon('back', 16) + ' 이전 문제','prev','plain', s.index === 0 ? 'disabled' : '') + '<div class="fq-controls-right">' + (!entry.revealed ? button('아직 모르겠어요', 'unknown', 'plain', busy ? 'disabled' : '') : '') + primary + '</div></div></article>';
     function edit(task, after) {
       const state = read(), now = active(state);
@@ -248,13 +274,21 @@
       try{
         const result=await window.FrameGrade.grade(q,answer);
         if(window.FrameUI.profileName()!==profileName)return;
-        const state=read(),session=active(state);
-        if(!session||session.token!==s.token)return;
+        const state=read();
+        const checkpoint=window.FrameProgress.available(state).find(([,item])=>item.session.token===s.token);
+        const session=checkpoint?.[1].session;
+        if(!session)return;
         const latest=session.entries[q.id]||{};
         if(hasGrade(latest)||((latest.text||'').trim()!==answer))return;
         latest.revealed=true;latest.feedback=result.reason;
         record(state,session,q,latest,result.correct);
-        save(state);
+        if (state.session?.token === session.token) {
+          save(state);
+        } else {
+          state.paused[checkpoint[0]].at = Math.max(Date.now(), state.paused[checkpoint[0]].at + 1);
+          save(state, false);
+          window.FrameSync.changed();
+        }
       }catch(error){
         if(window.FrameUI.profileName()===profileName)window.FrameUI.notify(error.name==='TimeoutError'?'응답이 지연됐습니다. 답을 다시 제출해 주세요.':(error instanceof TypeError ? '채점 서버에 연결하지 못했습니다. 답을 다시 제출해 주세요.' : error.message));
       }finally{
@@ -306,13 +340,13 @@
       ? '<a class="fq-btn fq-secondary" href="#read/' + item.id + '">' + label + '</a>'
       : '';
     const options = list.map(item => '<option value="' + item.id + '"' +
-      (item.id === q.id ? ' selected' : '') + '>' + item.id + '번　' + esc(item.stem) + '</option>').join('');
+      (item.id === q.id ? ' selected' : '') + '>' + item.id + '번　' + named(item,item.stem,'stem') + '</option>').join('');
     view.innerHTML = '<div class="fq-session-bar"><a class="fq-leave" href="#home">' +
       icon('back', 16) + ' 학습 홈</a><span>해설 읽기</span></div><header class="fq-heading"><h1>' +
       esc(q.work) + '</h1></header><label class="fq-reader-jump">문항 이동<select>' + options +
       '</select></label><article class="fq-card fq-question"><div class="fq-meta"><span class="fq-format">' +
       format(q) + '</span><span class="fq-context">' + context(q) + '</span><span class="fq-id">' +
-      q.id + '번</span></div><h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' +
+      q.id + '번</span></div><h2 class="fq-stem" tabindex="-1">' + named(q,q.stem,'stem') + '</h2>' +
       (q.kind === 'choice' ? answerBody(q, {revealed:true}) : '') + explanation(q, {revealed:true}) +
       '<nav class="fq-reader-nav" aria-label="작품 해설 탐색">' + navLink(list[index - 1], '이전 해설') +
       '<span>' + (index + 1) + ' / ' + list.length + '</span>' + navLink(list[index + 1], '다음 해설') +
@@ -359,7 +393,7 @@
     }
     const rows = wrong.slice(0,visible).map(([id]) => {
       const q = bank().get(id);
-      return '<article class="fq-review-row"><div class="fq-review-line"><div class="fq-review-copy"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span></div><h3><span>' + q.id + '번</span> ' + esc(q.stem) + '</h3></div>' + button(icon('retry',16) + '<span>다시 풀기</span>','one','small','data-id="' + esc(id) + '"') + '</div><details class="fq-detail"><summary>정답과 해설 ' + icon('chevron',13) + '</summary><div>' + studyExplanation(q) + '</div></details></article>';
+      return '<article class="fq-review-row"><div class="fq-review-line"><div class="fq-review-copy"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span></div><h3><span>' + q.id + '번</span> ' + named(q,q.stem,'stem') + '</h3></div>' + button(icon('retry',16) + '<span>다시 풀기</span>','one','small','data-id="' + esc(id) + '"') + '</div><details class="fq-detail"><summary>정답과 해설 ' + icon('chevron',13) + '</summary><div>' + studyExplanation(q) + '</div></details></article>';
     });
     view.insertAdjacentHTML('beforeend', '<div class="fq-sectionbar"><h2>다시 풀 문제 <b>' + count(wrong.length) + '</b></h2>' + button(icon('retry',16) + ' 전체 다시 풀기','retry','primary') + '</div><div class="fq-card fq-review-list">' + rows.join('') + '</div>' + (visible < wrong.length ? '<div class="fq-more">' + button('문제 더 보기 (' + visible + ' / ' + count(wrong.length) + ')','more') + '</div>' : ''));
     bind(view, {retry:() => retryFromReview(wrong.map(([id]) => id)), one:button => retryFromReview([button.dataset.id]), more:() => renderReview(visible + 20)});
@@ -387,5 +421,5 @@
     view.insertAdjacentHTML('beforeend','<div class="fq-sectionbar"><h2>학습한 작품 <b>' + rows.length + '</b></h2>' + (stats.wrong ? button('오답노트 ' + icon('next',15),'review','small') : '') + '</div><div class="fq-card fq-work-list">' + rows.join('') + '</div>');
     bind(view,{home,review:() => renderReview()});
   }
-  window.FrameQuiz = {snapshot:read, restore:state=>save(state,false), selectProfile, hasLegacy, importLegacy, start, resume, getActive, getRecords, getStats, renderStudy, renderReview, renderStats, renderResults, hasResults, home};
+  window.FrameQuiz = {snapshot:read, restore:state=>save(state,false), selectProfile, hasLegacy, importLegacy, start, resume, getActive, getSessions, getRecords, getStats, renderStudy, renderReview, renderStats, renderResults, hasResults, home};
 })();

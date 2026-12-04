@@ -4,14 +4,19 @@ function reply(status,object){return new Response(JSON.stringify(object),{status
 function map(v){return !!v && typeof v==='object' && !Array.isArray(v)}
 function id(n){return Number.isInteger(n)&&n>=1&&n<=1039}
 function stamp(n){return Number.isSafeInteger(n)&&n>=0&&n<=Date.now()+86400000}
+function validSlot(key){return typeof key==='string'&&/^(?:work:.{1,70}|question:[1-9]\d{0,3}|all|random|review|practice)$/.test(key)}
+function validSession(x){
+ if(x===null)return true;
+ return map(x)&&typeof x.title==='string'&&typeof x.token==='string'&&typeof x.finished==='boolean'&&Array.isArray(x.ids)&&x.ids.length>0&&x.ids.length<=1039&&x.ids.every(id)&&Number.isInteger(x.index)&&id(x.index+1)&&x.index<x.ids.length&&map(x.entries)&&Object.entries(x.entries).every(([k,e])=>id(+k)&&map(e)&&(!('text' in e)||typeof e.text==='string')&&(!('pick' in e)||e.pick===null||Number.isInteger(e.pick)));
+}
 function valid(s){
- if(!map(s)||!map(s.records)||!stamp(s.sessionAt))return false;
+ if(!map(s)||!map(s.records)||!stamp(s.sessionAt)||!validSession(s.session))return false;
  for(const [k,r] of Object.entries(s.records)){
   if(!id(+k)||String(+k)!==k||!map(r)||typeof r.correct!=='boolean'||!stamp(r.at)||!Number.isSafeInteger(r.attempts)||r.attempts<1)return false;
  }
- const x=s.session;
- if(x===null)return true;
- return map(x)&&typeof x.title==='string'&&typeof x.token==='string'&&typeof x.finished==='boolean'&&Array.isArray(x.ids)&&x.ids.length>0&&x.ids.length<=1039&&x.ids.every(id)&&Number.isInteger(x.index)&&id(x.index+1)&&x.index<x.ids.length&&map(x.entries)&&Object.entries(x.entries).every(([k,e])=>id(+k)&&map(e)&&(!('text' in e)||typeof e.text==='string')&&(!('pick' in e)||e.pick===null||Number.isInteger(e.pick)));
+ if(!('paused' in s))return true;
+ return map(s.paused)&&Object.entries(s.paused).every(([key,item])=>
+  validSlot(key)&&map(item)&&stamp(item.at)&&validSession(item.session));
 }
 export default {async fetch(req,env){
  if(new URL(req.url).pathname==='/grade')return gradeWritten(req,env);
@@ -24,6 +29,18 @@ export default {async fetch(req,env){
  const key='progress/v1/'+body.profile+'.json';
  if(body.action==='read'){const obj=await env.BUCKET.get(key);return reply(200,obj?{revision:obj.etag,state:await obj.json()}:{revision:null,state:null})}
  if(body.action!=='write'||!valid(body.state)||!(body.revision===null||typeof body.revision==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(body.revision)))return reply(400,{error:'state'});
+ // An older tab can submit a valid snapshot without the newer per-work checkpoints.
+ if(body.revision!==null && !Object.hasOwn(body.state,'paused')){
+  const prior=await env.BUCKET.get(key);
+  if(!prior||prior.etag!==body.revision)return reply(409,{error:'changed'});
+  const saved=await prior.json();
+  if(saved.paused)body.state.paused=saved.paused;
+  const old=saved.session;
+  if(validSlot(old?.slot)&&old.token!==body.state.session?.token){
+   body.state.paused||={};
+   body.state.paused[old.slot]={at:saved.sessionAt,session:old.finished?null:old};
+  }
+ }
  const obj=await env.BUCKET.put(key,JSON.stringify(body.state),{onlyIf:body.revision===null?{etagDoesNotMatch:'*'}:{etagMatches:body.revision}});
  return obj?reply(200,{revision:obj.etag}):reply(409,{error:'changed'});
 }};

@@ -10,7 +10,9 @@
   }
   async function grade(q,text){
     const a=normalized(text);
-    if(a && [q.answer,...(equivalents[q.id]||[])].some(x=>normalized(x)===a)){
+    const matches = value => normalized(value) === a ||
+      normalized(window.FrameNames.annotate(q.work,value,q.id,'answer')) === a;
+    if(a && [q.answer,...(equivalents[q.id]||[])].some(matches)){
       return {correct:true,reason:'모범답과 일치합니다.'};
     }
     const r=await fetch('https://frame-note-sync.lee1010202001.chatgpt.site/grade',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({id:q.id,answer:text}),signal:AbortSignal.timeout(32000)});
