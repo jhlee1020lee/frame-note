@@ -162,3 +162,5 @@
 .fq-reader-nav span + a { grid-column: 3; justify-self: end; }
 .fq-reader-nav a, a.fq-leave { text-decoration: none; }
 .fq-scene-cue { display: inline-block; margin-inline-start: 10px; color: #685f74; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.fq-study .fq-step-before, .fq-study .fq-step-after { color: #514e59; }
+.fq-study .fq-step-why { padding-top: 12px; border-top: 1px solid #e8e3ed; }

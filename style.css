@@ -26,3 +26,13 @@ dialog{width:min(425px,calc(100% - 32px));padding:25px;border-radius:18px;border
 .cast-guide dt { font-size: 15px; font-weight: 700; }
 .cast-guide dd { margin: 2px 0 0; line-height: 1.55; font-size: 15px; color: #504c59; word-break: keep-all; overflow-wrap: anywhere; }
 .work-study-link { display: flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; padding: 4px 12px; color: #57428d; font-size: 15px; font-weight: 650; text-underline-offset: 3px; }
+
+.resume-panel { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; padding: 14px; background: #f3effc; border: 1px solid #ddd3f2; border-radius: 12px; }
+.resume-panel strong { font-size: 16px; }
+.resume-panel p, .resume-description { margin: 5px 0 0; color: #544b60; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.resume-panel .btn { flex: none; }
+.resume-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.unseen-btn:not([hidden]) { display: flex; width: 100%; margin-top: 10px; }
+.unseen-btn[hidden] { display: none; }
+@media (max-width: 380px) { .resume-panel { flex-wrap: wrap; } }
+.cast-source { display: inline-block; margin: 3px 14px 12px; color: #57428d; font-size: 14px; text-underline-offset: 3px; }
