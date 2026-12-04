@@ -24,4 +24,5 @@ test('names mentioned as titles or things do not get an acting credit', () => {
   assert.equal(label('1987','이한열 합창단',87,'why'),'이한열 합창단');
   assert.equal(label('이미테이션 게임','기계에 붙인 크리스토퍼',140,'why'),'기계에 붙인 크리스토퍼');
   assert.equal(label('소셜 네트워크','숀 패닝',769,'option'),'숀 패닝');
+  assert.equal(label('이창','감독 앨프리드 히치콕이',804,'stem'),'감독 앨프리드 히치콕이');
 });
