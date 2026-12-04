@@ -27,10 +27,10 @@ const paths={
 function icon(k,sz=20){return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(paths[k]||paths.book)+'</svg>'}
 function notify(msg){const t=document.querySelector('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),2500)}
 function mount(title,activeTab='home'){
- const key=['review','stats','practice','results'].includes(activeTab)?activeTab:'home';
+ const key = activeTab.startsWith('read/') || ['review','stats','practice','results'].includes(activeTab) ? activeTab : 'home';
  if(location.hash!=='#'+key) history.pushState(null,'','#'+key);
  document.title=title+' | 프레임노트';view.className='page '+(key==='home'?'dashboard':'study-page');
- document.querySelectorAll('.main-nav a').forEach(a=>{const cur=a.dataset.tab===(key==='practice'||key==='results'?'home':key);a.toggleAttribute('data-current',cur);if(cur)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ document.querySelectorAll('.main-nav a').forEach(a=>{const cur=a.dataset.tab===(['review','stats'].includes(key)?key:'home');a.toggleAttribute('data-current',cur);if(cur)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
  view.replaceChildren();window.scrollTo(0,0);return view;
 }
 const drama=new Set(['모래시계','뉴스룸','오징어 게임 시즌 1','킹덤 시즌 1','무빙','응답하라 1997']);
@@ -87,11 +87,19 @@ function setup(selected=''){
  content.innerHTML='<div class="dialog-head"><span class="tile-icon lav">'+icon('filter',22)+'</span><button class="icon-btn" id="cancel" aria-label="닫기">'+icon('x')+'</button></div><h2 id="setup-title">연습 설정</h2><form id="setup-form">'+select('s-work','작품',opts([['','전체 작품'],...works.map(w=>[w.title,w.title])]))+'<div id="setup-cast"></div><div class="form-pair">'+select('s-kind','문제 유형',opts([['all','전체 유형'],['choice','객관식'],['written','서답형']]))+select('s-size','문제 수',opts([['10','10문제'],['20','20문제'],['50','50문제'],['all','전체 문제']]))+'</div><label class="shuffle"><input id="s-shuffle" type="checkbox" checked>순서 섞기</label><div class="launch-footer"><span id="s-hint" aria-live="polite"></span><button class="btn primary" id="s-start">'+icon('play',16)+'시작하기</button></div></form>';
  const workSelect = content.querySelector('#s-work');
  workSelect.value = selected;
- const showCast = () => {
-  content.querySelector('#setup-cast').innerHTML = characterGuide(workSelect.value);
+ const showWorkGuides = () => {
+  const work = workSelect.value;
+  const firstId = workIds.get(work)?.[0];
+  const guides = content.querySelector('#setup-cast');
+  guides.innerHTML = firstId
+   ? characterGuide(work) + '<a class="work-study-link" href="#read/' + firstId + '">' +
+     icon('book',18) + ' 이 작품 해설 읽기</a>'
+   : '';
+  const reader = guides.querySelector('.work-study-link');
+  if (reader) reader.onclick = () => dlg.close();
  };
- showCast();
- workSelect.addEventListener('change', showCast);
+ showWorkGuides();
+ workSelect.addEventListener('change', showWorkGuides);
  const pool=()=>questions.filter(q=>(!content.querySelector('#s-work').value||q.work===content.querySelector('#s-work').value)&&(content.querySelector('#s-kind').value==='all'||q.kind===content.querySelector('#s-kind').value));
  const n=()=>{let sz=content.querySelector('#s-size').value;return Math.min(pool().length,sz==='all'?Infinity:Number(sz))};
  const update=()=>{content.querySelector('#s-hint').textContent='총 '+count(pool().length)+'문제 중 '+count(n())+'문제';content.querySelector('#s-start').disabled=!n()};
@@ -145,6 +153,8 @@ async function openProfile(){
 function route(){
  if(loadingProfile)return;
  if(!profile){login();return}
+ const reader = location.hash.match(/^#read\/([1-9]\d*)$/);
+ if (reader) return window.FrameQuiz.renderStudy(reader[1]);
  switch(location.hash){
   case '#review': return window.FrameQuiz.renderReview();
   case '#stats': return window.FrameQuiz.renderStats();

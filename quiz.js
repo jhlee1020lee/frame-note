@@ -152,14 +152,28 @@
     if (entry.revealed) return '<div class="fq-own"><span>내 답</span><p>' + (entry.text?.trim() ? esc(entry.text) : '작성한 답이 없습니다.') + '</p></div>';
     return '<label class="fq-input-label" for="fq-written">내 답</label><textarea class="fq-written" id="fq-written" rows="4" maxlength="1200" aria-describedby="fq-grading-note" placeholder="기억나는 장면이나 답을 적어 보세요.">' + esc(entry.text || '') + '</textarea><p class="fq-note" id="fq-grading-note">의미 채점이 필요하면 문항과 작성한 답을 OpenAI로 보냅니다.</p>';
   }
+  function studyExplanation(q, feedback = '') {
+    const {scene, why, cue, contextLabel = '장면 떠올리기'} = q.study;
+    const position = cue ? '<small class="fq-scene-cue">자료 기준 ' + esc(cue) + '</small>' : '';
+    const personal = feedback
+      ? '<p class="fq-feedback"><strong>내 답 채점 이유</strong> ' + esc(feedback) + '</p>'
+      : '';
+    return '<p class="fq-model">' + esc(q.answer) + '</p>' + personal +
+      '<dl class="fq-study"><dt>' + esc(contextLabel) + position + '</dt><dd>' + esc(scene) + '</dd>' +
+      '<dt>정답의 단서</dt><dd>' + esc(why) + '</dd></dl>' +
+      '<details class="fq-evidence"><summary>근거와 확인 위치</summary><p class="fq-note">' +
+      esc(q.note) + '</p>' + sources(q) + '</details>';
+  }
   function explanation(q, entry) {
     if (!entry.revealed) return '';
-    const written = q.kind !== 'choice';
-    const title = written ? '모범답' : '정답과 해설';
-    let outcome = '';
-    if (hasGrade(entry)) outcome = '<span class="fq-verdict ' + (entry.grade ? 'fq-yes' : 'fq-no') + '">' + icon(entry.grade ? 'check' : 'retry',16) + (entry.grade ? '정답' : '오답') + '</span>';
-    const feedback = entry.feedback ? '<p class="fq-model"><strong>채점 이유</strong>　'+esc(entry.feedback)+'</p>' : '';
-    return '<section class="fq-explain" tabindex="-1" aria-labelledby="fq-model"><div class="fq-explain-head"><h3 id="fq-model">' + title + '</h3>' + outcome + '</div><p class="fq-model">' + esc(q.answer) + '</p>' + (q.note ? '<p class="fq-note">' + esc(q.note) + '</p>' : '') + feedback + sources(q) + '</section>';
+    const title = q.kind === 'choice' ? '정답과 해설' : '모범답과 해설';
+    const outcome = hasGrade(entry)
+      ? '<span class="fq-verdict ' + (entry.grade ? 'fq-yes' : 'fq-no') + '">' +
+        icon(entry.grade ? 'check' : 'retry',16) + (entry.grade ? '정답' : '오답') + '</span>'
+      : '';
+    return '<section class="fq-explain" tabindex="-1" aria-labelledby="fq-model">' +
+      '<div class="fq-explain-head"><h3 id="fq-model">' + title + '</h3>' + outcome + '</div>' +
+      studyExplanation(q, entry.feedback) + '</section>';
   }
   function record(state, session, q, entry, correct) {
     if (hasGrade(entry)) return;
@@ -278,6 +292,36 @@
       panel?.scrollIntoView({block:'nearest'});
     } else if (focus === 'question') moveFocus(view, '.fq-stem');
   }
+  function renderStudy(id) {
+    const q = bank().get(String(id));
+    if (!q) {
+      history.replaceState(null, '', '#home');
+      home();
+      return;
+    }
+    const list = questions().filter(item => item.work === q.work);
+    const index = list.indexOf(q);
+    const view = mount(q.work + ' 해설', 'read/' + q.id);
+    const navLink = (item, label) => item
+      ? '<a class="fq-btn fq-secondary" href="#read/' + item.id + '">' + label + '</a>'
+      : '';
+    const options = list.map(item => '<option value="' + item.id + '"' +
+      (item.id === q.id ? ' selected' : '') + '>' + item.id + '번　' + esc(item.stem) + '</option>').join('');
+    view.innerHTML = '<div class="fq-session-bar"><a class="fq-leave" href="#home">' +
+      icon('back', 16) + ' 학습 홈</a><span>해설 읽기</span></div><header class="fq-heading"><h1>' +
+      esc(q.work) + '</h1></header><label class="fq-reader-jump">문항 이동<select>' + options +
+      '</select></label><article class="fq-card fq-question"><div class="fq-meta"><span class="fq-format">' +
+      format(q) + '</span><span class="fq-context">' + context(q) + '</span><span class="fq-id">' +
+      q.id + '번</span></div><h2 class="fq-stem" tabindex="-1">' + esc(q.stem) + '</h2>' +
+      (q.kind === 'choice' ? answerBody(q, {revealed:true}) : '') + explanation(q, {revealed:true}) +
+      '<nav class="fq-reader-nav" aria-label="작품 해설 탐색">' + navLink(list[index - 1], '이전 해설') +
+      '<span>' + (index + 1) + ' / ' + list.length + '</span>' + navLink(list[index + 1], '다음 해설') +
+      '</nav></article>';
+    view.querySelector('.fq-reader-jump select').onchange = event => {
+      location.hash = 'read/' + event.target.value;
+    };
+    moveFocus(view, '.fq-stem');
+  }
   function heading(title, detail) {
     return '<header class="fq-heading"><h1>' + esc(title) + '</h1>' + (detail ? '<p>' + esc(detail) + '</p>' : '') + '</header>';
   }
@@ -315,7 +359,7 @@
     }
     const rows = wrong.slice(0,visible).map(([id]) => {
       const q = bank().get(id);
-      return '<article class="fq-review-row"><div class="fq-review-line"><div class="fq-review-copy"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span></div><h3><span>' + q.id + '번</span> ' + esc(q.stem) + '</h3></div>' + button(icon('retry',16) + '<span>다시 풀기</span>','one','small','data-id="' + esc(id) + '"') + '</div><details class="fq-detail"><summary>정답과 해설 ' + icon('chevron',13) + '</summary><div><p class="fq-model">' + esc(q.answer) + '</p>' + (q.note ? '<p class="fq-note">' + esc(q.note) + '</p>' : '') + sources(q) + '</div></details></article>';
+      return '<article class="fq-review-row"><div class="fq-review-line"><div class="fq-review-copy"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span></div><h3><span>' + q.id + '번</span> ' + esc(q.stem) + '</h3></div>' + button(icon('retry',16) + '<span>다시 풀기</span>','one','small','data-id="' + esc(id) + '"') + '</div><details class="fq-detail"><summary>정답과 해설 ' + icon('chevron',13) + '</summary><div>' + studyExplanation(q) + '</div></details></article>';
     });
     view.insertAdjacentHTML('beforeend', '<div class="fq-sectionbar"><h2>다시 풀 문제 <b>' + count(wrong.length) + '</b></h2>' + button(icon('retry',16) + ' 전체 다시 풀기','retry','primary') + '</div><div class="fq-card fq-review-list">' + rows.join('') + '</div>' + (visible < wrong.length ? '<div class="fq-more">' + button('문제 더 보기 (' + visible + ' / ' + count(wrong.length) + ')','more') + '</div>' : ''));
     bind(view, {retry:() => retryFromReview(wrong.map(([id]) => id)), one:button => retryFromReview([button.dataset.id]), more:() => renderReview(visible + 20)});
@@ -343,5 +387,5 @@
     view.insertAdjacentHTML('beforeend','<div class="fq-sectionbar"><h2>학습한 작품 <b>' + rows.length + '</b></h2>' + (stats.wrong ? button('오답노트 ' + icon('next',15),'review','small') : '') + '</div><div class="fq-card fq-work-list">' + rows.join('') + '</div>');
     bind(view,{home,review:() => renderReview()});
   }
-  window.FrameQuiz = {snapshot:read, restore:state=>save(state,false), selectProfile, hasLegacy, importLegacy, start, resume, getActive, getRecords, getStats, renderReview, renderStats, renderResults, hasResults, home};
+  window.FrameQuiz = {snapshot:read, restore:state=>save(state,false), selectProfile, hasLegacy, importLegacy, start, resume, getActive, getRecords, getStats, renderStudy, renderReview, renderStats, renderResults, hasResults, home};
 })();

@@ -25,3 +25,4 @@ dialog{width:min(425px,calc(100% - 32px));padding:25px;border-radius:18px;border
 .cast-guide dl > div { padding: 9px 0; border-top: 1px solid #e5dff1; }
 .cast-guide dt { font-size: 15px; font-weight: 700; }
 .cast-guide dd { margin: 2px 0 0; line-height: 1.55; font-size: 15px; color: #504c59; word-break: keep-all; overflow-wrap: anywhere; }
+.work-study-link { display: flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; padding: 4px 12px; color: #57428d; font-size: 15px; font-weight: 650; text-underline-offset: 3px; }
