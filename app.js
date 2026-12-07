@@ -27,11 +27,11 @@ const paths={
 function icon(k,sz=20){return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(paths[k]||paths.book)+'</svg>'}
 function notify(msg){const t=document.querySelector('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),2500)}
 function mount(title,activeTab='home'){
- const key = activeTab.startsWith('read/') || ['review','stats','practice','results'].includes(activeTab) ? activeTab : 'home';
+ const key = activeTab.startsWith('read/') || activeTab.startsWith('review/') || ['review','stats','practice','results'].includes(activeTab) ? activeTab : 'home';
  if (location.hash === '#practice' && key !== 'practice' && profile) window.FrameSync.now();
  if(location.hash!=='#'+key) history.pushState(null,'','#'+key);
  document.title=title+' | 프레임노트';view.className='page '+(key==='home'?'dashboard':'study-page');
- document.querySelectorAll('.main-nav a').forEach(a=>{const cur=a.dataset.tab===(['review','stats'].includes(key)?key:'home');a.toggleAttribute('data-current',cur);if(cur)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ document.querySelectorAll('.main-nav a').forEach(a=>{const cur=a.dataset.tab===(key.startsWith('review')?'review':key==='stats'?'stats':'home');a.toggleAttribute('data-current',cur);if(cur)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
  view.replaceChildren();window.scrollTo(0,0);return view;
 }
 const drama=new Set(['모래시계','뉴스룸','오징어 게임 시즌 1','킹덤 시즌 1','무빙','응답하라 1997']);
@@ -65,7 +65,7 @@ function library(){
  return '<button class="work-card" data-work="'+ix+'"><span class="tile-icon '+color+'">'+icon(series?'tv':ix%3===1?'film':'clapper',25)+'</span><span class="work-text"><small>'+w.week+'주차 <i></i> '+(series?'드라마':'영화')+'</small><strong>'+esc(w.title)+'</strong><span>'+icon('layers',13)+count(w.count)+'문제'+(paused?' <em>이어서 풀기</em>':n?' <em>'+n+'개 풀이</em>':'')+'</span></span><span class="work-angle">'+icon('right',15)+'</span></button>'}).join('');
  el.innerHTML=html||'<div class="empty-search">'+icon('search',27)+'<strong>검색 결과가 없어요</strong><span>다른 작품명이나 문제 번호를 입력해 보세요.</span><button class="btn quiet" id="clear">필터 초기화</button></div>';
  el.querySelectorAll('[data-work]').forEach(b=>b.onclick=()=>{const w=works[+b.dataset.work];setup(w.title)});
- if(el.querySelector('#number-result')) el.querySelector('#number-result').onclick=()=>launch([byNumber.id],byNumber.work+' '+byNumber.id+'번');
+ if(el.querySelector('#number-result')) el.querySelector('#number-result').onclick=()=>launch([byNumber.id],byNumber.work+' '+byNumber.id+'번',false,true);
  if(el.querySelector('#clear')) el.querySelector('#clear').onclick=()=>{week=find='';workType='all';home();document.querySelector('#find').focus()};
 }
 function random(ids){let a=[...ids];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -74,12 +74,12 @@ function continueSession(s) {
  if(dlg.open)dlg.close();
  window.FrameQuiz.resume(s.slot);
 }
-function launch(ids,title,fromSetup=false){
+function launch(ids,title,fromSetup=false,resumeByNumber=false){
  if(!ids.length){notify('이 범위에 해당하는 문제가 없습니다.');return}
  const quiz=window.FrameQuiz;
  const begin=()=>{if(dlg.open)dlg.close();quiz.start(ids,title)};
  const slot=window.FrameProgress.slot({ids,title});
- const saved=quiz.getActive(slot) || (ids.length===1 && quiz.getSessions().find(s=>s.questionId===ids[0]));
+ const saved=quiz.getActive(slot) || (resumeByNumber && ids.length===1 && quiz.getSessions().find(s=>s.questionId===ids[0]));
  if(!saved || fromSetup){begin();return}
  lastFocus=document.activeElement;
  const content=document.querySelector('#setup-content');
@@ -206,6 +206,10 @@ async function openProfile(){
 function route(){
  if(loadingProfile)return;
  if(!profile){login();return}
+ if(location.hash.startsWith('#review/')){
+  const work=works.find(w=>'#review/'+encodeURIComponent(w.title)===location.hash);
+  return window.FrameQuiz.renderReview(work?.title);
+ }
  const reader = location.hash.match(/^#read\/([1-9]\d*)$/);
  if (reader) return window.FrameQuiz.renderStudy(reader[1]);
  switch(location.hash){
