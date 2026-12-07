@@ -377,26 +377,48 @@
       '<section class="fq-card fq-result"><span class="fq-result-icon">' + icon('flag',30) + '</span><p class="fq-result-kind">' + esc(s.title) + '</p><h1>풀이를 마쳤어요</h1><p class="fq-result-sub">' + count(total) + '문제 중 ' + count(right) + '문제를 맞혔어요.</p><div class="fq-result-score"><b>' + Math.round(100 * right / total) + '<small>%</small></b><span>이번 풀이 정답률</span></div><div class="fq-result-counts"><span>' + icon('check',18) + ' 맞은 문제 <strong>' + right + '</strong></span><span>' + icon('retry',17) + ' 틀린 문제 <strong>' + wrong.length + '</strong></span></div><div class="fq-result-actions">' + (wrong.length ? button(icon('retry',16) + ' 틀린 문제 다시 풀기','retry','primary') : button('학습 홈으로 ' + icon('next',16),'home','primary')) + button(icon('chart',16) + ' 학습 기록','stats') + '</div></section>';
     bind(view, {home, stats:renderStats, retry:() => start(wrong, '이번 풀이 오답 복습')});
   }
-  function retryFromReview(ids) {
+  function retryFromReview(ids, title = '오답노트 복습') {
     const launch = window.FrameUI.launch || start;
-    return launch(ids, '오답노트 복습');
+    return launch(ids, title);
   }
   function wrongEntries() { return Object.entries(getRecords()).filter(([,rec]) => !rec.correct).sort((a,b) => b[1].at - a[1].at); }
-  function renderReview(limit = 20) {
-    const view = mount('오답노트', 'review');
-    const wrong = wrongEntries();
-    const visible = Math.min(Number.isInteger(limit) ? Math.max(20,limit) : 20, wrong.length);
-    view.innerHTML = heading('오답노트', '최근 풀이에서 틀린 문제를 다시 풀어 보세요. 정답을 맞히면 목록에서 빠집니다.');
+  function renderReview(work = '', limit = 20) {
+    const route = work ? 'review/' + encodeURIComponent(work) : 'review';
+    const view = mount(work ? work + ' 오답노트' : '오답노트', route);
+    const all = wrongEntries();
+    const wrong = work ? all.filter(([id]) => bank().get(id).work === work) : all;
+    view.innerHTML = heading(work ? work + ' 오답노트' : '오답노트', '최근 풀이에서 틀린 문제를 작품별로 복습하세요. 다시 맞힌 문제는 목록에서 빠집니다.');
+    if (work) view.insertAdjacentHTML('beforeend', '<a class="fq-leave" href="#review">' + icon('back',16) + ' 작품 목록</a>');
     if (!wrong.length) {
-      view.insertAdjacentHTML('beforeend', empty('book','다시 풀 문제가 없어요','틀렸거나 ‘아직 모르겠어요’를 누른 문제가 여기에 모입니다.'));
+      view.insertAdjacentHTML('beforeend', empty('book','다시 풀 문제가 없어요',work ? '이 작품에는 현재 복습할 오답이 없습니다.' : '틀렸거나 ‘아직 모르겠어요’를 누른 문제가 여기에 모입니다.'));
       bind(view, {home}); return;
     }
+    if (!work) {
+      const groups = new Map();
+      for (const [id] of wrong) {
+        const title = bank().get(id).work;
+        if (!groups.has(title)) groups.set(title, []);
+        groups.get(title).push(id);
+      }
+      const groupsHtml = window.FRAME_BANK.works.filter(w => groups.has(w.title)).map(({title}) =>
+        '<div class="fq-review-row fq-review-line"><a class="fq-work-link" href="#review/' + encodeURIComponent(title) + '">' +
+        esc(title) + ' <small>오답 ' + count(groups.get(title).length) + '문제</small></a>' +
+        button('오답 풀기','work','small','data-work="' + esc(title) + '" aria-label="' + esc(title) + ' 오답 풀기"') + '</div>');
+      view.insertAdjacentHTML('beforeend', '<div class="fq-sectionbar"><h2>작품별 오답 <b>' + groups.size + '편</b></h2>' +
+        button('전체 다시 풀기 (' + count(all.length) + ')','retry','primary') + '</div><div class="fq-card fq-review-list">' + groupsHtml.join('') + '</div>');
+      bind(view, {retry:() => retryFromReview(all.map(([id]) => id)), work:btn => {
+        const title = btn.dataset.work;
+        retryFromReview(groups.get(title), title + ' 오답 복습');
+      }});
+      return;
+    }
+    const visible = Math.min(limit, wrong.length);
     const rows = wrong.slice(0,visible).map(([id]) => {
       const q = bank().get(id);
       return '<article class="fq-review-row"><div class="fq-review-line"><div class="fq-review-copy"><div class="fq-meta"><span class="fq-format">' + format(q) + '</span><span class="fq-context">' + context(q) + '</span></div><h3><span>' + q.id + '번</span> ' + named(q,q.stem,'stem') + '</h3></div>' + button(icon('retry',16) + '<span>다시 풀기</span>','one','small','data-id="' + esc(id) + '"') + '</div><details class="fq-detail"><summary>정답과 해설 ' + icon('chevron',13) + '</summary><div>' + studyExplanation(q) + '</div></details></article>';
     });
-    view.insertAdjacentHTML('beforeend', '<div class="fq-sectionbar"><h2>다시 풀 문제 <b>' + count(wrong.length) + '</b></h2>' + button(icon('retry',16) + ' 전체 다시 풀기','retry','primary') + '</div><div class="fq-card fq-review-list">' + rows.join('') + '</div>' + (visible < wrong.length ? '<div class="fq-more">' + button('문제 더 보기 (' + visible + ' / ' + count(wrong.length) + ')','more') + '</div>' : ''));
-    bind(view, {retry:() => retryFromReview(wrong.map(([id]) => id)), one:button => retryFromReview([button.dataset.id]), more:() => renderReview(visible + 20)});
+    view.insertAdjacentHTML('beforeend', '<div class="fq-sectionbar"><h2>다시 풀 문제 <b>' + count(wrong.length) + '</b></h2>' + button(icon('retry',16) + ' 이 작품 오답 풀기','retry','primary') + '</div><div class="fq-card fq-review-list">' + rows.join('') + '</div>' + (visible < wrong.length ? '<div class="fq-more">' + button('문제 더 보기 (' + visible + ' / ' + count(wrong.length) + ')','more') + '</div>' : ''));
+    bind(view, {retry:() => retryFromReview(wrong.map(([id]) => id), work + ' 오답 복습'), one:btn => retryFromReview([btn.dataset.id], work + ' ' + btn.dataset.id + '번'), more:() => renderReview(work, visible + 20)});
   }
   function renderStats() {
     const stats = getStats(), records = getRecords();

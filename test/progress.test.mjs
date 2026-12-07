@@ -43,3 +43,13 @@ test('a quick lookup and a work exercise do not replace one another', () => {
   assert.equal(progress.slot(state.session),'question:315');
   assert.equal(state.paused['work:기생충'].session.index,1);
 });
+
+test('wrong-answer practice keeps separate checkpoints for each work, the full notebook and regular practice', () => {
+  const state={session:null,sessionAt:12,records:{}};
+  for(const title of ['기생충','오답노트 복습','기생충 오답 복습','무빙 오답 복습']){
+    progress.activate(state,session(title,314));
+  }
+  const restored=progress.available(progress.merge(null,JSON.parse(JSON.stringify(state))));
+  assert.deepEqual(Array.from(restored, ([key]) => key).sort(),
+    ['review','work:기생충','work:기생충 오답 복습','work:무빙 오답 복습']);
+});

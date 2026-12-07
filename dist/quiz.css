@@ -164,3 +164,7 @@
 .fq-scene-cue { display: inline-block; margin-inline-start: 10px; color: #685f74; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .fq-study .fq-step-before, .fq-study .fq-step-after { color: #514e59; }
 .fq-study .fq-step-why { padding-top: 12px; border-top: 1px solid #e8e3ed; }
+
+.fq-work-link { display: grid; gap: 4px; color: var(--fq-ink); font-weight: 700; text-decoration: none; }
+.fq-work-link:hover, .fq-work-link:focus-visible { text-decoration: underline; }
+.fq-work-link small { color: var(--fq-muted); font-weight: 500; }
